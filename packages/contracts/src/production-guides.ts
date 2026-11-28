@@ -19,11 +19,14 @@ export type HydrocarbonPurchaseCargo = {schemaVersion:'factuez.gre-hydrocarbon.v
  handoverDate:null;senderRegistration:string;carrierRegistration:null;vehicleAuthorization:string};
 export type HydrocarbonGuideCargo = HydrocarbonCargo|HydrocarbonPurchaseCargo;
 /** Reviewed per branch, product, exact route and modality. No regional tax exemption is inferred. */
-export type HydrocarbonApprovalV1 = {branchId:string;profile:'GRE09_HYDROCARBON_PRIVATE04_V1'|'GRE09_HYDROCARBON_PUBLIC01_V1';
+export type HydrocarbonReviewEvidence = {reviewMethod?:never;sourceUrl:string;sourceSha256:string} |
+ {reviewMethod:'OPERATOR_ATTESTED_V1';sourceUrl?:string;sourceSha256?:string};
+export type HydrocarbonApprovalBase = {branchId:string;profile:'GRE09_HYDROCARBON_PRIVATE04_V1'|'GRE09_HYDROCARBON_PUBLIC01_V1';
  family:HydrocarbonFamily;routeSha256:string;routeUbigeos:string[];geography:'OUTSIDE_SPECIAL_ZONE'|'SPECIAL_ZONE';
  documentRegime:'ORDINARY_GRE';senderRegistration:string;carrierRuc:string|null;carrierLegalName:string|null;mtcRegistration:string|null;carrierRegistration:string|null;
- vehiclePlate:string|null;vehicleAuthorization:string|null;scopRequired:boolean;sourceUrl:string;sourceSha256:string;validUntil:string};
-export type HydrocarbonPurchaseApproval = Omit<HydrocarbonApprovalV1,'profile'|'family'> & {
+ vehiclePlate:string|null;vehicleAuthorization:string|null;scopRequired:boolean;validUntil:string};
+export type HydrocarbonApprovalV1 = HydrocarbonApprovalBase & HydrocarbonReviewEvidence;
+export type HydrocarbonPurchaseApproval = Omit<HydrocarbonApprovalBase,'profile'|'family'> & HydrocarbonReviewEvidence & {
  profile:'GRE09_HYDROCARBON_PRIVATE02_V1';family:PurchaseFuelFamily;supplier:{ruc:string;legalName:string}};
 export type HydrocarbonApproval = HydrocarbonApprovalV1|HydrocarbonPurchaseApproval;
 export type ProductionGuidesState = 'RESERVED' | 'PREPARED' | 'POSTING' | 'UNKNOWN' | 'TICKET' | 'ACCEPTED' | 'ACCEPTED_WITH_OBSERVATIONS' | 'REJECTED' | 'FAILED_NO_CDR';

@@ -1,0 +1,21 @@
+'use strict';
+// Synthetic CA/CRL and encrypted credentials, only inside the owned bootstrap fixture.
+// No network, genuine fiscal identity enrolment, authority replacement or emitted document.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),{createRequire}=require('node:module'),{createHash,X509Certificate}=require('node:crypto');
+async function prepare({root,dir,envs,sunatDb,ruc}){
+ const folder=path.join(dir,'synthetic-pki');fs.mkdirSync(folder);const exe=process.platform==='win32'?'C:/Program Files/Git/usr/bin/openssl.exe':'/usr/bin/openssl';assert(fs.existsSync(exe));
+ const openssl=args=>{const r=spawnSync(exe,args,{cwd:folder,encoding:'utf8',windowsHide:true,timeout:30000});assert.equal(r.status,0,'SYNTHETIC_PKI_OPENSSL_FAILED');};
+ for(const f of ['index.txt'])fs.writeFileSync(path.join(folder,f),'');for(const f of ['serial','crlnumber'])fs.writeFileSync(path.join(folder,f),'1000\n');
+ const config=`[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=root\n[dn]\nCN=FICTITIOUS HOTFIX TEST ROOT\n[root]\nbasicConstraints=critical,CA:true\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n[ca]\ndefault_ca=local\n[local]\ndatabase=index.txt\nnew_certs_dir=.\ncertificate=root.pem\nprivate_key=root.key\nserial=serial\ncrlnumber=crlnumber\ndefault_md=sha256\ndefault_days=7\ndefault_crl_days=7\npolicy=policy\nx509_extensions=leaf\n[policy]\ncommonName=supplied\nserialNumber=optional\n[leaf]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n`;
+ fs.writeFileSync(path.join(folder,'ca.cnf'),config);openssl(['req','-new','-x509','-newkey','rsa:2048','-nodes','-keyout','root.key','-out','root.pem','-days','7','-config','ca.cnf']);
+ for(const [name,id]of [['issuer',ruc],['cdr','20131312955']]){openssl(['req','-new','-newkey','rsa:2048','-nodes','-keyout',name+'.key','-out',name+'.csr','-subj','/CN=FICTITIOUS HOTFIX '+name+'/serialNumber='+id]);openssl(['ca','-batch','-config','ca.cnf','-in',name+'.csr','-out',name+'.pem','-notext']);}
+ openssl(['ca','-gencrl','-config','ca.cnf','-out','crl.pem']);const password='SYNTHETIC_FIXTURE_ONLY';openssl(['pkcs12','-export','-inkey','issuer.key','-in','issuer.pem','-certfile','root.pem','-out','issuer.p12','-passout','pass:'+password]);
+ const pins={SUNAT_TRUST_STORE_FILE:'root.pem',SUNAT_CRL_BUNDLE_FILE:'crl.pem',SUNAT_CDR_SIGNER_CERT_FILE:'cdr.pem'};for(const [key,file]of Object.entries(pins)){envs.sunat[key]=path.join(folder,file);envs.sunat[key.replace('_FILE','_SHA256')]=createHash('sha256').update(fs.readFileSync(path.join(folder,file))).digest('hex');}envs.sunat.SUNAT_OPENSSL_PATH=exe;
+ return async()=>{
+  const local=createRequire(path.join(root,'services/sunat-service/package.json')),{SecretVault}=local('./dist/infrastructure/crypto/secret-vault');const vault=new SecretVault(Buffer.from(fs.readFileSync(path.join(dir,'vault.key'),'utf8').trim(),'hex'));
+  try{const columns={certificate:fs.readFileSync(path.join(folder,'issuer.p12')),certificatePassword:password,greClientId:'SYNTHETIC_GRE_ID',greClientSecret:'SYNTHETIC_GRE_SECRET',solUsername:'SECONDARY',solPassword:'SYNTHETIC_SOL_PASSWORD'},sealed={};for(const [field,value]of Object.entries(columns))sealed[field+'Cipher']=vault.seal(value,{ruc,environment:'PRODUCTION',field});const cert=new X509Certificate(fs.readFileSync(path.join(folder,'issuer.pem')));
+   await sunatDb.query(`INSERT INTO "SunatCredentials" ("issuerRuc",environment,revision,"certificateSelfSigned","certificateFingerprint","certificateExpiresAt","certificateCipher","certificatePasswordCipher","greClientIdCipher","greClientSecretCipher","solUsernameCipher","solPasswordCipher","updatedAt") VALUES ($1,'PRODUCTION',1,false,$2,$3,$4,$5,$6,$7,$8,$9,now())`,[ruc,cert.fingerprint256.replaceAll(':','').toLowerCase(),new Date(cert.validTo),sealed.certificateCipher,sealed.certificatePasswordCipher,sealed.greClientIdCipher,sealed.greClientSecretCipher,sealed.solUsernameCipher,sealed.solPasswordCipher]);
+  }finally{vault.onModuleDestroy();}
+ };
+}
+module.exports={prepare};

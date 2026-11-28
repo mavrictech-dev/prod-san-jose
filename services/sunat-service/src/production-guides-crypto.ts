@@ -42,6 +42,7 @@ export class ProductionGuidesVaultSecrets implements ProductionGuidesSecrets {
 export type ProductionGuidesCatalogue={version:'factuez.production-guides.catalogue.v1';companyId:number;issuerRuc:string;
  sourceUrl:string;sourceSha256:string;units:string[];ubigeos:string[];
  goods:{code:string;description:string;unitCode:string;classification:'NON_REGULATED'|'HYDROCARBON';family?:GreGoodsFamily}[];
+ operatorReviews?:import('@factuez/contracts').GreOperatorReview[];
  hydrocarbonApprovals?:HydrocarbonApproval[];officialRules?:typeof HYDROCARBON_RULES;
  routes:{origin:unknown;destination:unknown}[];vehicles:unknown[];drivers:unknown[]};
 /** Pinned reviewed narrow catalogue, not a claim of running all SUNAT XSL rules. */
@@ -60,6 +61,7 @@ export class ProductionGuidesCatalogueRules {
     const approval=c.hydrocarbonApprovals?.find(a=>a.branchId===s.scope.branchId&&a.profile===s.profile&&a.family===family&&a.routeSha256===hydrocarbonRouteHash(b)&&a.senderRegistration===h.senderRegistration&&a.carrierRegistration===h.carrierRegistration&&a.vehicleAuthorization===h.vehicleAuthorization&&(isPrivateGuideProfile(s.profile)?a.vehiclePlate===b.transport.vehicle.plate&&(!isPurchaseGuideProfile(s.profile)||(a.profile==='GRE09_HYDROCARBON_PRIVATE02_V1'&&hash(a.supplier)===hash(b.supplier))):a.carrierRuc===b.carrier.ruc&&a.carrierLegalName===b.carrier.legalName&&a.mtcRegistration===b.mtcRegistration));
     if(!approval)throw Error('Falta autorización de hidrocarburos para la sede, ruta y transporte seleccionados');
     validateHydrocarbonApproval(approval);
+    if(approval.reviewMethod==='OPERATOR_ATTESTED_V1'&&!c.operatorReviews?.some(r=>r.approvalSha256===hash(approval)&&Number.isSafeInteger(r.administrationRevision)&&r.administrationRevision>0&&/^[a-f0-9-]{36}$/.test(r.reviewId)&&/^[a-f0-9-]{36}$/.test(r.reviewedBy)&&Number.isFinite(Date.parse(r.reviewedAt))))throw Error('GRE_OPERATOR_REVIEW_BINDING_REQUIRED');
     if(Date.parse(approval.validUntil)<Math.max(Date.parse(b.transferDate+'T23:59:59-05:00'),Date.parse(s.createdAt),Date.parse(this.clock()))||approval.scopRequired&&b.items.some((i:any)=>hydrocarbonItemFamily(h,i.code)===family&&!hydrocarbonItemScop(h,i.code))||approval.routeUbigeos[0]!==b.origin.ubigeo||approval.routeUbigeos.at(-1)!==b.destination.ubigeo)throw Error('Vigencia, recorrido completo o código SCOP pendientes');
    }
   }

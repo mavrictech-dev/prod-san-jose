@@ -1,4 +1,5 @@
-import {BadRequestException,ConflictException,Injectable,ServiceUnavailableException,Body,Controller,Get,Post,Param,Req,UseGuards} from '@nestjs/common';
+import {operatorReviewsForCatalogue} from './gre-operator-review';
+import {BadRequestException,ConflictException,ForbiddenException,Injectable,ServiceUnavailableException,Body,Controller,Get,Post,Param,Req,UseGuards} from '@nestjs/common';
 import {HYDROCARBON_RULES,validateHydrocarbonApproval,hydrocarbonRouteHash,looksLikeFuel,productionGuidesHash} from '@factuez/sunat-core/dist/production-guides';
 import {PrismaService} from './infrastructure/prisma.service';
 import {FiscalConfigurationService} from './application/fiscal-configuration.service';
@@ -29,6 +30,7 @@ export class ProductionGuidesCatalogueAdmin {
   let hydrocarbonApprovals:any[]=[];try{if(v.hydrocarbonApprovals!==undefined&&(!Array.isArray(v.hydrocarbonApprovals)||v.hydrocarbonApprovals.length>100))throw Error('Máximo 100 habilitaciones');hydrocarbonApprovals=(v.hydrocarbonApprovals??[]).map((raw:any)=>{const {routeIndex,...approval}=raw;if(routeIndex!==undefined){if(!Number.isSafeInteger(routeIndex)||!routes[routeIndex])throw Error('Ruta de habilitación inválida');approval.routeSha256=hydrocarbonRouteHash(routes[routeIndex]);}return validateHydrocarbonApproval(approval);});}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Revisión de hidrocarburos inválida');}
   const catalogue:ProductionGuidesCatalogue={version:'factuez.production-guides.catalogue.v1',companyId:Number(companyId),issuerRuc:issuer.ruc,sourceUrl:v.sourceUrl,sourceSha256:v.sourceSha256,units:[...new Set<string>(goods.map((g:any)=>g.unitCode))],ubigeos:[...new Set<string>(routes.flatMap((r:any)=>[r.origin.ubigeo,r.destination.ubigeo]))],goods,routes,vehicles,drivers,...(hydrocarbonApprovals.length?{hydrocarbonApprovals,officialRules:HYDROCARBON_RULES}:{})};
   const persist=async(tx:any)=>{
+   const reviews=await operatorReviewsForCatalogue(tx,Number(companyId),issuer.ruc,hydrocarbonApprovals);if(reviews.length)catalogue.operatorReviews=reviews;
    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1,0))','native-gre-catalogue:'+issuer.ruc);
    const row=(await tx.$queryRawUnsafe('SELECT "revision" FROM "ProductionGuidesCatalogue" WHERE "issuerRuc"=$1 ORDER BY "revision" DESC LIMIT 1',issuer.ruc))[0];if((row?.revision??0)!==v.expectedRevision)throw new ConflictException('El catálogo GRE cambió; recargue antes de guardar');
    const current=await this.fiscal.status(companyId,'PRODUCTION',authorization);if(current.ruc!==issuer.ruc)throw new ConflictException('Cambió el emisor autorizado');
@@ -40,5 +42,5 @@ export class ProductionGuidesCatalogueAdmin {
 export class ProductionGuidesCatalogueController {
  constructor(private readonly admin:ProductionGuidesCatalogueAdmin){}
  @Get(':companyId/PRODUCTION/guides/catalogue') get(@Param('companyId') id:string,@Req() r:ConfigurationRequest){return this.admin.status(id,r.headers.authorization!);}
- @Post(':companyId/PRODUCTION/guides/catalogue') save(@Param('companyId') id:string,@Body() body:unknown,@Req() r:ConfigurationRequest){return this.admin.save(id,body,r.headers.authorization!,r.user!.sub);}
+ @Post(':companyId/PRODUCTION/guides/catalogue') save(@Param('companyId') id:string,@Body() body:unknown,@Req() r:ConfigurationRequest){if(Array.isArray((body as any)?.hydrocarbonApprovals)&&(body as any).hydrocarbonApprovals.some((a:any)=>Object.hasOwn(a??{},'reviewMethod'))){const u=r.user as any;if(u.kind==='SERVICE'||u.actorKind==='SERVICE'||u.createdByActor?.kind==='SERVICE')throw new ForbiddenException('Revision humana requerida');}return this.admin.save(id,body,r.headers.authorization!,r.user!.sub);}
 }
