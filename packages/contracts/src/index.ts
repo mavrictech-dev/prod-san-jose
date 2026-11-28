@@ -14,6 +14,7 @@ export * from './production-notes';
 
 export * from './production-guides';
 export * from './gre-administration';
+export * from './gre-series-administration';
 
 export * from './production-batches';
 

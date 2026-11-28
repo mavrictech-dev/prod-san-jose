@@ -1,0 +1,9 @@
+import {describe,it,expect} from 'vitest';
+import {validateGreSeriesCommand,validateGreSeriesQuery} from '../packages/contracts/src/gre-series-administration';
+const base={operationId:'00000000-0000-4000-8000-000000000001',expectedRevision:1,confirmed:true,reason:'Revision administrativa'};
+describe('GRE administrative commands, exact scope and fields',()=>{
+ it('accepts the three actions without allowing owner/counter edits',()=>{for(const command of [{...base,action:'RENAME',series:'T099'},{...base,action:'SET_ACTIVE',active:false},{...base,action:'DELETE_UNUSED',series:'V099'}])expect(validateGreSeriesCommand(command)).toEqual(command);});
+ for(const [name,delta]of Object.entries({counter:{nextNumber:1},owner:{issuerRuc:'20000000001'},point:{pointId:base.operationId},environment:{environment:'PRODUCTION'},unconfirmed:{confirmed:false},negativeRevision:{expectedRevision:-1},overflowRevision:{expectedRevision:2147483647},unknownAction:{action:'MOVE'},shortReason:{reason:'no'},controlReason:{reason:'reason\nextra'},badSeries:{series:'F099'}}))it('rejects '+name,()=>expect(()=>validateGreSeriesCommand({...base,action:'RENAME',series:'T099',...delta})).toThrow());
+ it('rejects arrays/null and cross-action fields',()=>{for(const value of [null,[],{...base,action:'SET_ACTIVE',active:'false'},{...base,action:'SET_ACTIVE',active:true,series:'T099'}])expect(()=>validateGreSeriesCommand(value)).toThrow();});
+ it('requires positive company context and bounded exact filter fields',()=>{expect(validateGreSeriesQuery({companyId:'1',active:'false',environment:'BETA'})).toEqual({companyId:1,active:false,environment:'BETA'});for(const q of [{},{companyId:'0'},{companyId:'1',limit:'1000'},{companyId:['1','2']},{companyId:'1',active:'yes'},{companyId:'1',pointId:'bad'}])expect(()=>validateGreSeriesQuery(q)).toThrow();expect(()=>validateGreSeriesQuery({companyId:'1',cursor:base.operationId},true)).toThrow();});
+});

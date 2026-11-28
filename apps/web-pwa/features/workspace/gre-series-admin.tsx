@@ -12,11 +12,12 @@ import {useGreAdministration} from './gre-administration-context';
 import {ErrorState,Loading} from './common';
 import {choiceClass} from './tax-policy-admin';
 import {profiles,type Capability} from './production-guides';
+import {GreSeriesAdministrationPanel} from './gre-series-administration';
 type Series=Capability['series'][number];
 export function GreSeriesSettings(){
  const ctx=useGreAdministration();const {catalog,companyId,branchId,dirty}=useWorkspace(),points=catalog?.emissionPoints.filter(p=>String(p.companyId)===companyId&&p.branchId===branchId)??[],[point,setPoint]=useState('');
  useEffect(()=>setPoint(points[0]?.id??''),[companyId,branchId,catalog]);
- return <div className="space-y-5"><Label htmlFor="gre-admin-point">Punto de emisión de la sede activa</Label><select id="gre-admin-point" className={choiceClass} value={point} onChange={e=>{if(!dirty||window.confirm('¿Descartar cambios sin guardar al cambiar punto?')){ctx.discard();setPoint(e.target.value);}}}><option value="">Seleccione punto</option>{points.map(p=><option key={p.id} value={p.id}>{p.name} - {p.code}</option>)}</select>{point?<SeriesPoint key={point} point={point}/>:<p>Seleccione sede y punto autorizados en la cabecera.</p>}</div>;
+ return <div className="space-y-5"><Label htmlFor="gre-admin-point">Punto de emisión de la sede activa</Label><select id="gre-admin-point" className={choiceClass} value={point} onChange={e=>{if(!dirty||window.confirm('¿Descartar cambios sin guardar al cambiar punto?')){ctx.discard();setPoint(e.target.value);}}}><option value="">Seleccione punto</option>{points.map(p=><option key={p.id} value={p.id}>{p.name} - {p.code}</option>)}</select>{point?<SeriesPoint key={point} point={point}/>:<p>Seleccione sede y punto autorizados en la cabecera.</p>}<GreSeriesAdministrationPanel key={companyId+':'+point} companyId={companyId}/></div>;
 }
 function SeriesPoint({point}:{point:string}){
  const {api,user,can}=useWorkspace(),ctx=useGreAdministration(),capability=useResource<Capability>(`/api/v1/production-guides/capabilities?pointId=${point}`);

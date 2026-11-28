@@ -3,6 +3,7 @@ import { PermissionCodes, STATION_ADMIN_VERSION, type AccessTokenClaims, type Pe
   type StationIssuer, type StationBranch, type StationPoint, type StationSeries, type StationSeriesType } from '@factuez/contracts';
 import { PrismaService } from '../infrastructure/prisma.service';
 import type { AuthenticatedRequest } from '../auth/jwt-permission.guard';
+import {requireDedicatedGreAdministration} from '../gre-series-usage';
 
 type Tx = PrismaService;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -184,7 +185,7 @@ export class StationAdminService {
       const seriesDtos: StationSeries[] = counters.map(counter => ({ id: counter.id, companyId: counter.companyId, emissionPointId: counter.emissionPointId,
         documentType: counter.documentType, series: counter.series, nextNumber: counter.nextNumber.toString(), active: counter.active,
         effectiveActive: counter.active && !!byPoint.get(counter.emissionPointId)?.effectiveActive, revision: counter.masterRevision,
-        documentCount: counter._count.documents, canRename: counter.nextNumber === 1n && counter._count.documents === 0 }));
+        documentCount: counter._count.documents, canRename: counter.documentType!=='DESPATCH_ADVICE' && counter.nextNumber === 1n && counter._count.documents === 0 }));
       return { version: STATION_ADMIN_VERSION, capabilities: { betaOnly: !production, softDelete: true, counterEditing: false }, companies: companies.map(company => this.issuerDto(company)),
         branches: branchDtos, emissionPoints: pointDtos, series: seriesDtos };
     }, { isolationLevel: 'RepeatableRead' });
@@ -219,6 +220,8 @@ export class StationAdminService {
     const body = object(input, ['expectedRevision', 'environment', 'confirmation', 'productionSeries']);
     if (![3,4].includes(Object.keys(body).length) || body.environment !== 'PRODUCTION' || body.confirmation !== 'CAMBIAR EMISOR A PRODUCCIÓN')
       throw new BadRequestException('Confirme explícitamente el cambio del emisor a Producción');
+    // Sales enrolment never administers or converts GRE, even without history.
+    if(Array.isArray(body.productionSeries))for(const entry of body.productionSeries)if(entry&&typeof entry==='object')requireDedicatedGreAdministration(entry.documentType);
     return this.write(request, PermissionCodes.SETUP_MANAGE, async (tx, user) => {
       const current = await this.company(tx, companyId(value)); revision(body, current.configVersion);
       this.requireActive(current, 'Emisor');
@@ -242,10 +245,10 @@ export class StationAdminService {
         const point=await tx.emissionPoint.findFirst({where:{id:String(item.pointId),companyId:current.id,active:true,branch:{active:true}}});if(!point)throw new BadRequestException('Punto productivo fuera del RUC');
         await tx.seriesCounter.create({data:{companyId:current.id,emissionPointId:point.id,documentType:item.documentType as any,series:label,environment:'PRODUCTION'}});
        }
-       const prior=await tx.seriesCounter.findMany({where:{companyId:current.id,environment:'BETA',active:true,emissionPoint:{active:true,branch:{active:true}}},include:{emissionPoint:{select:{name:true}}}});
+       const prior=await tx.seriesCounter.findMany({where:{companyId:current.id,documentType:{not:'DESPATCH_ADVICE'},environment:'BETA',active:true,emissionPoint:{active:true,branch:{active:true}}},include:{emissionPoint:{select:{name:true}}}});
        const uncovered=prior.filter(s=>!coverage.has(s.emissionPointId+':'+s.documentType+':'+s.series[0]));if(uncovered.length)throw new ConflictException('Complete nuevas series para todos los puntos/tipos activos antes del cambio: '+uncovered.map(s=>s.emissionPoint.name+' '+s.documentType+' '+s.series[0]).join(', '));
-       await tx.seriesCounter.updateMany({where:{companyId:current.id,environment:'BETA',active:true},data:{active:false,masterRevision:{increment:1}}});
-      }else await tx.seriesCounter.updateMany({where:{companyId:current.id,nextNumber:1n},data:{environment:'PRODUCTION',masterRevision:{increment:1}}});
+       await tx.seriesCounter.updateMany({where:{companyId:current.id,documentType:{not:'DESPATCH_ADVICE'},environment:'BETA',active:true},data:{active:false,masterRevision:{increment:1}}});
+      }else await tx.seriesCounter.updateMany({where:{companyId:current.id,documentType:{not:'DESPATCH_ADVICE'},nextNumber:1n},data:{environment:'PRODUCTION',masterRevision:{increment:1}}});
       const result = await tx.companySettings.update({
         where: { id: current.id, configVersion: current.configVersion, environment: 'BETA' },
         data: { environment: 'PRODUCTION', configVersion: { increment: 1 } }, select: issuerSelect,
@@ -330,7 +333,7 @@ export class StationAdminService {
     if (!Object.hasOwn(body, 'series') && !Object.hasOwn(body, 'active')) throw new BadRequestException('No hay cambios para guardar');
     if (Object.hasOwn(body, 'active')) active(body.active);
     return this.write(request, PermissionCodes.SERIES_MANAGE, async (tx, actor, production) => {
-      const context = await this.counter(tx, id(value), production); const current = context.counter; revision(body, current.masterRevision);
+      const context = await this.counter(tx, id(value), production); const current = context.counter; requireDedicatedGreAdministration(current.documentType); revision(body, current.masterRevision);
       const data: { series?: string; active?: boolean } = {};
       if (Object.hasOwn(body, 'series')) {
         const label = series(body.series, current.documentType);
