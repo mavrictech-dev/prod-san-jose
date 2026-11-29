@@ -1,4 +1,5 @@
 import type {HydrocarbonApproval} from './production-guides';
+export const GRE_APPROVAL_SPECIAL_GEOGRAPHY = 'GRE_APPROVAL_SPECIAL_GEOGRAPHY';
 export type GrePlace={ubigeo:string;address:string;establishmentCode?:string};
 export type GreVehicle={id:string;active:boolean;plate:string;registration?:string;tuc?:string};
 export type GreDriver={id:string;active:boolean;identityType:'1'|'4';identityNumber:string;firstName:string;lastName:string;license:string};

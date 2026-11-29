@@ -57,6 +57,9 @@ export function validateHydrocarbonCargo(raw:unknown,privateTransport:boolean):H
  else {hydrocarbonText(v.carrierRegistration);if(v.vehicleAuthorization!==null)throw Error('La GRE remitente pública no registra vehículo sin el indicador específico');if(v.scopCode===null)throw Error('Ingrese el código SCOP para la venta de combustible');}
  return structuredClone(v);
 }
+export class HydrocarbonSpecialGeographyError extends Error {
+ constructor(){super('Ruta de diésel/gasohol con régimen o controles especiales: requiere revisión documental externa; perfil ordinario no habilitado');}
+}
 export function validateHydrocarbonApproval(raw:HydrocarbonApproval){
  const a=raw;
  const attested=Object.hasOwn(a??{},'reviewMethod');
@@ -71,7 +74,7 @@ export function validateHydrocarbonApproval(raw:HydrocarbonApproval){
  }
  if(!a||Object.keys(a).sort().join(',')!==keys.sort().join(',')||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(a.branchId)||!isHydrocarbonProfile(a.profile)||a.documentRegime!=='ORDINARY_GRE'||!['OUTSIDE_SPECIAL_ZONE','SPECIAL_ZONE'].includes(a.geography)||!evidenceValid||!/^[a-f0-9]{64}$/.test(a.routeSha256)||!Array.isArray(a.routeUbigeos)||a.routeUbigeos.length<2||a.routeUbigeos.length>100||a.routeUbigeos.some(u=>!/^\d{6}$/.test(u)||u==='000000')||!Number.isFinite(Date.parse(a.validUntil))||typeof a.scopRequired!=='boolean')throw Error('Revisión de hidrocarburos incompleta: sede, ruta completa, régimen, evidencia oficial y vigencia requeridos');
  validateHydrocarbonCargo({schemaVersion:'factuez.gre-hydrocarbon.v1',family:a.family,handoverDate:isPrivateGuideProfile(a.profile)?null:'2026-11-24',scopCode:isPrivateGuideProfile(a.profile)?null:'10000000001',senderRegistration:a.senderRegistration,carrierRegistration:a.carrierRegistration,vehicleAuthorization:a.vehicleAuthorization},isPrivateGuideProfile(a.profile));
- if(a.family!=='GLP'&&(a.geography==='SPECIAL_ZONE'||a.routeUbigeos.some(u=>HYDROCARBON_SPECIAL_DISTRICTS.includes(u)||u.startsWith('17'))))throw Error('Ruta de diésel/gasohol con régimen o controles especiales: requiere revisión documental externa; perfil ordinario no habilitado');
+ if(a.family!=='GLP'&&(a.geography==='SPECIAL_ZONE'||a.routeUbigeos.some(u=>HYDROCARBON_SPECIAL_DISTRICTS.includes(u)||u.startsWith('17'))))throw new HydrocarbonSpecialGeographyError();
  if(isPrivateGuideProfile(a.profile)){if(a.carrierRuc!==null||a.carrierLegalName!==null||a.mtcRegistration!==null||typeof a.vehiclePlate!=='string'||!/^[A-Z0-9]{6,8}$/.test(a.vehiclePlate))throw Error('Seleccione vehículo privado y su autorización');}
  else {fiscalRuc(a.carrierRuc,'carrierRuc');if(typeof a.carrierLegalName!=='string'||a.carrierLegalName.trim().length<3||a.carrierLegalName.length>200||/[\x00-\x1f\x7f]/.test(a.carrierLegalName)||typeof a.mtcRegistration!=='string'||!/^(?!0+$)[A-Z0-9]{1,20}$/.test(a.mtcRegistration))throw Error('Complete razón social y registro MTC del transportista');if(a.vehiclePlate!==null||a.scopRequired!==true)throw Error('Venta pública exige SCOP y transportista autorizado');}
  return structuredClone(a);

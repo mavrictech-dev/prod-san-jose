@@ -2,8 +2,8 @@ import {BadRequestException,ConflictException,ServiceUnavailableException,Inject
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {emptyGreAdministration,validateGreAdministration,type GreAdministrationDraft,type GreAdministrationStatus,type GreOperatorReview} from '@factuez/contracts';
-import {HYDROCARBON_RULES,productionGuidesHash as hash,productionGuidesBytesHash,hydrocarbonRouteHash,validateHydrocarbonApproval,validatePurchaseGuide09Route} from '@factuez/sunat-core/dist/production-guides';
+import {emptyGreAdministration,validateGreAdministration,GRE_APPROVAL_SPECIAL_GEOGRAPHY,type GreAdministrationDraft,type GreAdministrationStatus,type GreOperatorReview} from '@factuez/contracts';
+import {HYDROCARBON_RULES,productionGuidesHash as hash,productionGuidesBytesHash,hydrocarbonRouteHash,HydrocarbonSpecialGeographyError,validateHydrocarbonApproval,validatePurchaseGuide09Route} from '@factuez/sunat-core/dist/production-guides';
 import {fiscalRuc} from '@factuez/sunat-core/dist/fiscal-note';
 import {officialGreRulesConfigured} from './production-guides-official-rules';
 import {PrismaService} from './infrastructure/prisma.service';
@@ -61,7 +61,27 @@ export class ProductionGuidesAdministration {
   let branches:any[]|undefined;if(d.approvals.some(a=>a.active&&!old.draft.approvals.some(p=>p.id===a.id&&p.reviewId===a.reviewId))){try{branches=(await this.source(scope)).branches;}catch{throw new ServiceUnavailableException('No se pudo verificar la sede de las habilitaciones');}}
   const approvals=d.approvals.map(a=>{const r=d.routes.find(r=>r.id===a.routeId)!;const v=a.vehicleId?d.vehicles.find(v=>v.id===a.vehicleId):null;const previous=old.draft.approvals.find(p=>p.id===a.id),binding=old.bindings.approvals.find(p=>p.id===a.id);if(previous&&binding&&previous.reviewId===a.reviewId){if(hash(previous.value)!==hash(a.value)||previous.routeId!==a.routeId||previous.vehicleId!==a.vehicleId)throw new BadRequestException('Confirme nuevamente la revisión de la habilitación editada');if(a.active&&a.value.reviewMethod==='OPERATOR_ATTESTED_V1'&&(!binding.reviewedBy||binding.approvalSha256!==hash(a.value)))throw new BadRequestException('Revise y confirme nuevamente la habilitacion declarada');return binding;}
    if(a.active&&(!branches||!branches.some(b=>b.id===a.value.branchId)))throw new BadRequestException('Sede de habilitación fuera del emisor autorizado');
-   try{const value=validateHydrocarbonApproval({...a.value,routeSha256:hydrocarbonRouteHash(r)} as any);if(value.vehiclePlate!==null&&(!v||value.vehiclePlate!==v.plate))throw Error('El vehículo no coincide con la habilitación');if((value as any).supplier&&hash((value as any).supplier)!==hash(r.supplier??null))throw Error('Proveedor de la ruta y habilitación no coinciden');if(value.profile==='GRE09_HYDROCARBON_PRIVATE02_V1'){validatePurchaseGuide09Route(r);if(!r.supplier||(value as any).supplier.ruc===scope.issuerRuc)throw Error('Compra requiere proveedor tercero y direcciones reales revisadas');}a.value=value;if(value.reviewMethod==='OPERATOR_ATTESTED_V1'&&a.active&&a.operatorReviewConfirmed!==true)throw Error('Confirme que reviso los registros vigentes y el recorrido');return {id:a.id,reviewId:a.reviewId,sha256:this.references(d,a),...(value.reviewMethod==='OPERATOR_ATTESTED_V1'&&a.operatorReviewConfirmed===true?{approvalSha256:hash(value),reviewedBy:actor,reviewedAt,administrationRevision}: {})};}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Habilitación incompleta');}
+   try{
+    const value=validateHydrocarbonApproval({...a.value,routeSha256:hydrocarbonRouteHash(r)} as any);
+    if(value.vehiclePlate!==null&&(!v||value.vehiclePlate!==v.plate))throw Error('El vehículo no coincide con la habilitación');
+    if((value as any).supplier&&hash((value as any).supplier)!==hash(r.supplier??null))throw Error('Proveedor de la ruta y habilitación no coinciden');
+    if(value.profile==='GRE09_HYDROCARBON_PRIVATE02_V1'){validatePurchaseGuide09Route(r);if(!r.supplier||value.supplier.ruc===scope.issuerRuc)throw Error('Compra requiere proveedor tercero y direcciones reales revisadas');}
+    if(value.reviewMethod==='OPERATOR_ATTESTED_V1'&&a.active){
+     if(a.operatorReviewConfirmed!==true)throw Error('Confirme que reviso los registros vigentes y el recorrido');
+     if(!previous){
+      const comparable=hash(strip(value,['routeSha256']));
+      if(d.approvals.some(other=>other.id!==a.id&&other.active&&other.routeId===a.routeId&&other.vehicleId===a.vehicleId&&hash(strip(other.value,['routeSha256']))===comparable)){
+       throw Error('Ya existe una habilitación activa con los mismos datos. Cierre este formulario y use «Revisar nuevamente» en la habilitación existente.');
+      }
+     }
+    }
+    a.value=value;
+    return {id:a.id,reviewId:a.reviewId,sha256:this.references(d,a),...(value.reviewMethod==='OPERATOR_ATTESTED_V1'&&a.operatorReviewConfirmed===true?{approvalSha256:hash(value),reviewedBy:actor,reviewedAt,administrationRevision}: {})};
+   }catch(e){
+    if(e instanceof HydrocarbonSpecialGeographyError)throw new BadRequestException({code:GRE_APPROVAL_SPECIAL_GEOGRAPHY,message:e.message});
+    if(e instanceof Error&&e.constructor===Error)throw new BadRequestException(e.message);
+    throw e;
+   }
   });return {goods,approvals};
  }
  private async append(tx:any,ruc:string,id:number,actor:string,rev:number,state:Stored){await tx.$executeRawUnsafe('INSERT INTO "ProductionGuidesAdministrationDraft" ("issuerRuc",revision,"companyId",payload,"payloadSha256","actorId") VALUES ($1,$2,$3,$4::jsonb,$5,$6::uuid)',ruc,rev,id,JSON.stringify(state),hash(state),actor);}
