@@ -1,4 +1,5 @@
 import { Body,Controller,ForbiddenException,Inject,Post,Req } from '@nestjs/common';
+import type {GreHistoryReadRequest,GreHistoryReadResult,GreHistoryChunkRequest,GreHistoryChunk} from '@factuez/contracts';
 import type { ProductionGuidesGrant as Grant,ProductionGuidesSnapshot as Snapshot,ProductionGuidesIssued as Issued,ProductionGuidesScope,ProductionGuidesStatusEvent,ProductionGuidesArtifactKind as Kind } from '@factuez/contracts/production-guides';
 import { ProductionGuidesPrivateHttp,productionGuidesPrivatePeer } from '@factuez/sunat-core/dist/production-guides-private';
 import { productionGuidesBytesHash as hash } from '@factuez/sunat-core/dist/production-guides';
@@ -13,6 +14,8 @@ export class ProductionGuidesSunatPrivateClient {
  status(event:Issued){return this.http.post<import('@factuez/contracts/production-guides').ProductionGuidesResult>('/internal/production-guides/sunat/status',event);}
  async artifact(event:Issued,kind:Kind){const a=await this.http.post<{name:string;mediaType:string;sha256:string;base64:string}>('/internal/production-guides/sunat/artifact',{event,kind});const bytes=Buffer.from(a.base64,'base64');if(bytes.toString('base64')!==a.base64||hash(bytes)!==a.sha256)throw Error('GRE_PRIVATE_ORIGINAL_CHANGED');return {name:a.name,mediaType:a.mediaType,sha256:a.sha256,bytes};}
  async pdf(event:Issued){const a=await this.http.post<{base64:string;sha256:string}>('/internal/production-guides/sunat/pdf',event),b=Buffer.from(a.base64,'base64');if(b.toString('base64')!==a.base64||hash(b)!==a.sha256)throw Error('GRE_PRIVATE_PDF_CHANGED');return b;}
+ historyRead(body:GreHistoryReadRequest){return this.http.post<GreHistoryReadResult>('/internal/production-guides/sunat/history-read',body);}
+ historyChunk(body:GreHistoryChunkRequest){return this.http.post<GreHistoryChunk>('/internal/production-guides/sunat/history-chunk',body);}
 }
 @Controller('internal/production-guides/billing')
 export class ProductionGuidesBillingPrivateController {

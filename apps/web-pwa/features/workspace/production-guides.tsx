@@ -1,108 +1,85 @@
-"use client";
-import {useEffect,useRef,useState} from 'react';
-import type {ProductionGuidesProfile,ProductionGuidesGrant,ProductionGuidesResult} from '@factuez/contracts/production-guides';
+'use client';
+import {useRef,useState,type KeyboardEvent} from 'react';
 import {Button} from '@factuez/ui/components/button';
-import {Input} from '@factuez/ui/components/input';
 import {Label} from '@factuez/ui/components/label';
-import {Card,CardHeader,CardTitle,CardContent,CardDescription} from '@factuez/ui/components/card';
 import {useResource,useWorkspace} from './provider';
-import {ErrorState,Loading,PageHeading} from './common';
+import {ErrorState,PageHeading} from './common';
 import {choiceClass} from './tax-policy-admin';
-import {guideFormItems,guidePurchaseCargo} from './production-guides-form';
-type Good={code:string;description:string;unitCode:string;classification?:string;family?:string};
-type Place={ubigeo:string;address:string;establishmentCode?:string};
-type Driver={identityType:'1'|'4';identityNumber:string;firstName:string;lastName:string;license:string};
-type Vehicle={plate:string;registration?:string;tuc?:string};
-type Series={id:string;series:string;guideType:string;grant:ProductionGuidesGrant|null};
-export type Capability={greServiceEnvironment?:'PRODUCTION';salesEnvironment?:'BETA'|'PRODUCTION';declarations?:{status:string;revision:number;blockers:string[];fiscalTransmission:false};implemented:boolean;installed:boolean;enabled:boolean;ready:boolean;blockers:string[];companyId:number;issuerRuc:string;pointRevision:number;series:Series[];fiscal:{ready?:boolean;blockers?:string[];credentialRevision:number|null;catalogue:{goods:Good[];routes:{origin:Place;destination:Place}[];vehicles:Vehicle[];drivers:Driver[];hydrocarbonApprovals?:import('./gre-hydrocarbon-review').ApprovalDraft[]}|null}|null};
-type GuideRow={documentId:string;operationId:string;state:string;fullNumber:string;issueDate:string;customerLegalName:string};
-export const profiles:Record<ProductionGuidesProfile,string>={GRE09_HYDROCARBON_PRIVATE02_V1:'Combustibles · 09 Compra · privado 02, motivo 02 · varias familias',GRE09_HYDROCARBON_PRIVATE04_V1:'Combustibles · 09 entre establecimientos · privado 02, motivo 04',GRE09_HYDROCARBON_PUBLIC01_V1:'Combustibles · 09 venta · contratado público 01, motivo 01',GRE09_PRIVATE04_V1:'09 · Traslado entre establecimientos · privado (02), motivo 04',GRE09_PUBLIC01_V1:'09 · Venta · transporte público (01), motivo 01',GRE31_PUBLIC_SINGLE09_V1:'31 · Transportista · una GRE 09 aceptada, paga remitente'};
-export function ProductionGuides(){
- const {catalog,companyId,branchId,can,dirty}=useWorkspace();
- const points=catalog?.emissionPoints.filter(p=>p.branchId===branchId&&String(p.companyId)===companyId)??[];
- const [point,setPoint]=useState('');useEffect(()=>setPoint(points[0]?.id??''),[companyId,branchId,catalog]);
- if(!can('document.view'))return <ErrorState message="Necesita permiso para consultar documentos de su sede."/>;
- return <><PageHeading title="Guías de remisión" eyebrow="GRE · OPERACIÓN POR EMISOR" description="GRE nativa PRODUCTION: envío real con serie y concesión propias, independiente del ambiente de ventas. Un ticket no acredita aceptación; revise el CDR íntegro."/>
- <div className="mb-5 flex flex-wrap items-center gap-4"><div className="min-w-52 flex-1"><Label htmlFor="gre-point">Punto de emisión de la sede activa</Label><select id="gre-point" className={choiceClass} value={point} onChange={e=>{if(!dirty||window.confirm("Hay un borrador sin guardar. ¿Cambiar el punto y descartarlo?"))setPoint(e.target.value);}}><option value="">Seleccione punto</option>{points.map(p=><option key={p.id} value={p.id}>{p.name} · {p.code}</option>)}</select></div><a className="text-sm underline" href="/guides/laboratory">Laboratorio GRE · pruebas</a><a className="text-sm underline" href="/sunat-settings">Configuración fiscal</a><a className="text-sm underline" href="/guide-settings">Administración GRE, series y permisos</a></div>
- {point?<GuidePoint key={`${companyId}:${branchId}:${point}`} point={point}/>:<p>Seleccione emisor, sede y punto autorizados. Si faltan, solicite su asignación.</p>}</>;
+import {GreDraftWorkspace} from './gre-management-drafts';
+import {GreDocumentsWorkspace} from './gre-management-documents';
+import type {Capability} from './production-guide-options';
+export {profiles,type Capability} from './production-guide-options';
+
+const tabs=['Borradores','Emitidas','Gestión'] as const;
+type Tab=typeof tabs[number];
+
+export function ProductionGuides() {
+  const {companyId,branchId,catalog,can}=useWorkspace();
+  if(!can('document.view'))return <ErrorState message="Necesita permiso para consultar guías de su ámbito." />;
+  const company=catalog?.companies.find(c=>String(c.id)===companyId);
+  const branch=catalog?.branches.find(b=>b.id===branchId&&String(b.companyId)===companyId);
+  const points=catalog?.emissionPoints.filter(p=>p.branchId===branchId&&String(p.companyId)===companyId)??[];
+  return <>
+    <PageHeading eyebrow="Transporte" title="Guías de remisión" description="Prepare borradores, consulte guías emitidas y registre trámites realizados en SOL."/>
+    {company?<GuideContext key={companyId+':'+branchId} company={{ruc:company.ruc,legalName:company.legalName}}
+      branch={branch?.name??'Sin sede seleccionada'} points={points}/>:<p>Seleccione un emisor autorizado para consultar sus guías.</p>}
+  </>;
 }
-function GuidePoint({point}:{point:string}){
- const {api,apiBlob,user,can,catalog}=useWorkspace();
- const capability=useResource<Capability>(`/api/v1/production-guides/capabilities?pointId=${point}`);
- const [cursor,setCursor]=useState('');const list=useResource<{items:GuideRow[];nextCursor:string|null}>(`/api/v1/production-guides?pointId=${point}${cursor?`&cursor=${cursor}`:''}`,true);
- const [selected,setSelected]=useState<string>(),[error,setError]=useState<string>(),[notice,setNotice]=useState<string>(),[busy,setBusy]=useState(false);
- async function download(kind:string){if(!selected)return;setError(undefined);try{const pdf=kind==='pdf';const blob=await apiBlob(`/api/v1/production-guides/${selected}/${pdf?'pdf':`artifacts/${kind}`}`,undefined,pdf?'application/pdf':kind.endsWith('xml')?'application/xml':'application/zip');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`${selected}-${kind}.${pdf?'pdf':kind.endsWith('xml')?'xml':'zip'}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(e instanceof Error?e.message:'Original pendiente');}}
- return <div className="space-y-5">
- {capability.error?<ErrorState message={capability.error} retry={capability.reload}/>:!capability.data?<Loading/>:<>
- <Card><CardHeader><CardTitle>Preparación del servicio</CardTitle><CardDescription>Servicio GRE: PRODUCTION · Ventas: {capability.data.salesEnvironment??catalog?.companies.find(c=>c.id===capability.data?.companyId)?.environment??'sin emisor'} · Implementado: sí · Instalado: {capability.data.installed?'sí':'no'} · Activación: {capability.data.enabled?'habilitada':'pendiente'}</CardDescription></CardHeader><CardContent className="space-y-3">{capability.data.blockers.length?<ul className="list-disc space-y-1 pl-5 text-sm">{capability.data.blockers.map(b=><li key={b}>{b}</li>)}</ul>:<p role="status">Requisitos disponibles para el actor y punto seleccionados. Se revisan nuevamente antes de reservar.</p>}<p className="text-sm text-muted-foreground">Las aplicaciones de Producción necesitan permisos B2B y una concesión GRE para su revisión, serie y perfil. OAuth de aplicaciones FactuEz y OAuth GRE SUNAT son credenciales distintas.</p><Button variant="outline" onClick={capability.reload}>Revisar requisitos</Button></CardContent></Card>
- {capability.data.declarations&&<Card><CardHeader><CardTitle>Declaraciones del emisor y catálogo revisado</CardTitle><CardDescription>Revisión {capability.data.declarations.revision} · {capability.data.declarations.status}. Guardar declaraciones no autoriza emisión ni modifica el catálogo.</CardDescription></CardHeader><CardContent className="space-y-2 text-sm"><ul className="list-disc space-y-1 pl-5">{capability.data.declarations.blockers.map((b,i)=><li key={i}>{b}</li>)}</ul><p>Las guías usan bienes y rutas exactos del catálogo nativo. Combustibles requieren además habilitación HYDROCARBON, registros, revisión de recorrido y concesión vigente. GRE 31 de combustible y GRE-BF no están habilitadas.</p></CardContent></Card>}
- {can('document.issue')&&<GuideForm point={point} capability={capability.data} onIssued={id=>{setSelected(id);list.reload();}}/>}
- </>}
- {error&&<ErrorState message={error}/>} {notice&&<p role="status">{notice}</p>}
- <Card><CardHeader><CardTitle>Guías de este punto</CardTitle></CardHeader><CardContent className="space-y-3">{list.error?<ErrorState message={list.error} retry={list.reload}/>:!list.data?<Loading/>:!list.data.items.length?<p>No hay guías reservadas en este punto.</p>:list.data.items.map(g=><button type="button" key={g.documentId} className="flex w-full flex-wrap justify-between gap-2 rounded-lg border p-3 text-left text-sm focus-visible:ring-2" onClick={()=>setSelected(g.documentId)}><span>{g.fullNumber} · {g.customerLegalName}</span><span>{g.state}</span></button>)}<div className="flex gap-2"><Button variant="outline" onClick={()=>{setCursor('');list.reload();}}>Actualizar / inicio</Button>{list.data?.nextCursor&&<Button variant="outline" onClick={()=>setCursor(list.data!.nextCursor!)}>Más guías</Button>}</div></CardContent></Card>
- {selected&&<Card><CardHeader><CardTitle>Estado y originales</CardTitle></CardHeader><CardContent className="space-y-3"><GuideStatus id={selected}/><div className="flex flex-wrap gap-2">{['pdf','signed-xml','submission-zip','cdr-xml','cdr-zip'].map(k=><Button key={k} size="sm" variant="outline" onClick={()=>void download(k)}>{k==='pdf'?'PDF':k}</Button>)}</div></CardContent></Card>}
- </div>;
-}
-function GuideStatus({id}:{id:string}){
- const resource=useResource<ProductionGuidesResult>(`/api/v1/production-guides/${id}/status`);
- if(resource.error)return <ErrorState message={resource.error} retry={resource.reload}/>;
- if(!resource.data)return <Loading/>;
- const r=resource.data,proof=r.officialCdrVerified&&r.source==='SUNAT_OFFICIAL';
- return <div className="space-y-2 text-sm"><p role="status">{r.state} · revisión {r.revision}</p>{r.ticket&&<p className="break-all">Ticket: {r.ticket}</p>}<p>CDR oficial verificado: {proof?'sí':'no'}</p>
- {r.responseCode&&<p>Respuesta CDR: {r.responseCode}{r.description?` · ${r.description}`:''}</p>}{r.notes?.map((n,i)=><p key={i}>Observación CDR: {n}</p>)}
- {r.functionalError&&<p role="alert">Consulta de ticket: {r.functionalError.code} {r.functionalError.message}. Sin CDR; no acredita aceptación.</p>}
- {r.state==='UNKNOWN'&&<p role="alert">El resultado del envío es incierto. No vuelva a emitir esta operación. Requiere conciliación del ticket por el operador.</p>}
- <Button size="sm" variant="outline" onClick={resource.reload}>Consultar estado</Button></div>;
-}
-function GuideForm({point,capability:c,onIssued}:{point:string;capability:Capability;onIssued:(id:string)=>void}){
- const {api,catalog,setDirty}=useWorkspace();const issuer=catalog?.companies.find(x=>x.id===c.companyId);
- const [profile,setProfile]=useState<ProductionGuidesProfile>('GRE09_PRIVATE04_V1'),[series,setSeries]=useState(''),[recipientRuc,setRecipientRuc]=useState(''),[recipientName,setRecipientName]=useState('');
- const [date,setDate]=useState(''),[transfer,setTransfer]=useState(''),[route,setRoute]=useState(''),[vehicle,setVehicle]=useState(''),[driver,setDriver]=useState(''),[weight,setWeight]=useState(''),[weightUnit,setWeightUnit]=useState('KGM');
- const [carrierRuc,setCarrierRuc]=useState(''),[carrierName,setCarrierName]=useState(''),[mtc,setMtc]=useState('');
- const [goods,setGoods]=useState<Array<{code:string;quantity:string;scopCode?:string;approvalIndex?:string}>>([{code:'',quantity:'1'}]);
- const [reference,setReference]=useState<{projection:any;reference09:any}>(),[refRuc,setRefRuc]=useState(''),[refSeries,setRefSeries]=useState(''),[refNumber,setRefNumber]=useState('');
- const [fuelApproval,setFuelApproval]=useState(''),[scop,setScop]=useState(''),[handover,setHandover]=useState('');
- const [supplierRuc,setSupplierRuc]=useState(''),[supplierName,setSupplierName]=useState('');
- const [recorded,setRecorded]=useState(false);
- const [review,setReview]=useState<{seriesCounterId:string;profile:ProductionGuidesProfile;body:any}>();
- const flight=useRef(false),alive=useRef(true),referenceGeneration=useRef(0);
- useEffect(()=>{alive.current=true;return()=>{alive.current=false;referenceGeneration.current++;};},[]);
- useEffect(()=>{referenceGeneration.current++;setReference(undefined);},[series,refRuc,refSeries,refNumber,profile]);
- const [busy,setBusy]=useState(false),[error,setError]=useState<string>(),[operation,setOperation]=useState<string>(),[uncertain,setUncertain]=useState(false),[changed,setChanged]=useState(false);
- useEffect(()=>{setDirty(changed);return()=>setDirty(false);},[changed,setDirty]);
- const approved=c.fiscal?.catalogue,hydro=profile.startsWith('GRE09_HYDROCARBON_'),purchase=profile==='GRE09_HYDROCARBON_PRIVATE02_V1',priv=purchase||profile==='GRE09_PRIVATE04_V1'||profile==='GRE09_HYDROCARBON_PRIVATE04_V1',carrier=profile==='GRE31_PUBLIC_SINGLE09_V1';
- const usable=c.series.filter(s=>s.guideType===(carrier?'31':'09')&&s.grant?.enabled&&s.grant.profiles.includes(profile)&&Date.parse(s.grant.expiresAt)>Date.now());
- async function loadReference(){const generation=++referenceGeneration.current;setBusy(true);setError(undefined);try{const p=new URLSearchParams({seriesCounterId:series,issuerRuc:refRuc,series:refSeries,number:refNumber});const response=await api<{projection:any;reference09:any}>(`/api/v1/production-guides/carrier-reference?${p}`);if(alive.current&&generation===referenceGeneration.current)setReference(response);}catch(e){if(alive.current&&generation===referenceGeneration.current)setError(e instanceof Error?e.message:'Referencia no disponible');}finally{if(alive.current)setBusy(false);}}
- async function issue(){if(flight.current||busy||uncertain)return;setError(undefined);try{
-  if(!issuer||!date||(!carrier&&!transfer)||!series)throw Error('Complete serie, fecha de emisión e inicio del traslado');
-  const r=approved?.routes[Number(route)],v=approved?.vehicles[Number(vehicle)],d=approved?.drivers[Number(driver)];
-  if(!carrier&&(route===''||!r))throw Error('Seleccione origen y destino del catálogo de rutas aprobado');
-  const party={ruc:issuer.ruc,legalName:issuer.legalName};const items=carrier?[]:guideFormItems(approved?.goods?.filter(g=>hydro?g.classification==='HYDROCARBON':g.classification!=='HYDROCARBON'),goods);
-  if((priv||carrier)&&(vehicle===''||driver===''||!v||!d))throw Error('Seleccione vehículo y conductor aprobados');
-  if(!carrier&&((!purchase&&(!/^\d{11}$/.test(recipientRuc)||!recipientName.trim()))||!/^\d{1,12}(\.\d{1,3})?$/.test(weight)||Number(weight)<=0))throw Error('Complete destinatario y peso bruto positivo (hasta 3 decimales)');
-  let body:any;
-  if(carrier){if(!reference)throw Error('Cargue la GRE 09 aceptada del remitente');const p=reference.projection;body={issueDate:new Date(date).toISOString(),transferDate:p.transferDate,sender:p.sender,recipient:p.recipient,origin:p.origin,destination:p.destination,grossWeight:p.grossWeight,weightUnit:p.weightUnit,items:p.items,transport:{mode:'01',carrier:{...party,mtcRegistration:mtc},vehicle:v,driver:d},reference09:reference.reference09,totalTransfer:true,freightPayer:'SENDER',subcontracted:false,regulatedGoods:false};}
-  else {const common={issueDate:new Date(date).toISOString(),transferDate:transfer,sender:party,recipient:{ruc:recipientRuc,legalName:recipientName.trim()},origin:r!.origin,destination:r!.destination,grossWeight:weight,weightUnit,items,regulatedGoods:false};body=priv?{...common,reasonCode:purchase?'02':'04',...(purchase?{supplier:{ruc:supplierRuc,legalName:supplierName.trim()},recipient:party}:{}),transport:{mode:'02',vehicle:v,driver:d},references:[]}:{...common,reasonCode:'01',carrier:{ruc:carrierRuc,legalName:carrierName},transportMode:'01',mtcRegistration:mtc};}
-  if(purchase){body.regulatedGoods=true;body.hydrocarbon=guidePurchaseCargo(approved?.goods,goods,(approved?.hydrocarbonApprovals??[]) as import('@factuez/contracts/production-guides').HydrocarbonApproval[],{branchId:catalog?.emissionPoints.find(p=>p.id===point)?.branchId??'',supplier:body.supplier,vehiclePlate:v!.plate,originUbigeo:r!.origin.ubigeo,destinationUbigeo:r!.destination.ubigeo});}
-  else if(hydro){const a=approved?.hydrocarbonApprovals?.[Number(fuelApproval)];if(fuelApproval===''||!a||a.profile!==profile||a.branchId!==catalog?.emissionPoints.find(p=>p.id===point)?.branchId)throw Error('Seleccione la habilitación de combustible para esta sede y perfil');if(items.some(i=>approved?.goods.find(g=>g.code===i.code)?.family!==a.family))throw Error('Los bienes deben corresponder a la familia de la habilitación');if(!priv){body.carrier={ruc:a.carrierRuc,legalName:a.carrierLegalName};body.mtcRegistration=a.mtcRegistration;}body.regulatedGoods=true;body.hydrocarbon={schemaVersion:'factuez.gre-hydrocarbon.v1',family:a.family,handoverDate:priv?null:handover,scopCode:scop||null,senderRegistration:a.senderRegistration,carrierRegistration:a.carrierRegistration,vehicleAuthorization:a.vehicleAuthorization};}
-  setReview(structuredClone({seriesCounterId:series,profile,body}));
- }catch(e){setError(e instanceof Error?e.message:'Revise los datos de la operación');}}
- async function confirmIssue(){if(!review||flight.current||uncertain)return;flight.current=true;setBusy(true);setError(undefined);const key=operation??crypto.randomUUID();setOperation(key);try{const result=await api<{documentId:string}>('/api/v1/production-guides',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify(review),signal:AbortSignal.timeout(30000)});if(!alive.current)return;onIssued(result.documentId);setRecorded(true);setChanged(false);}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Respuesta incierta; consulte la reserva');}finally{flight.current=false;if(alive.current){setUncertain(true);setReview(undefined);setBusy(false);}}}
- async function recover(){if(!operation)return;setBusy(true);setError(undefined);try{const r=await api<{documentId:string}>(`/api/v1/production-guides/operations/${operation}`);onIssued(r.documentId);setRecorded(true);}catch(e){setError(e instanceof Error?e.message:'Revise reservas y correlativos con el operador');}finally{setBusy(false);}}
- const field=(id:string,label:string,value:string,set:(v:string)=>void,type='text')=><div className="space-y-2"><Label htmlFor={id}>{label}</Label><Input id={id} type={type} value={value} onChange={e=>{set(e.target.value);setChanged(true);}}/></div>;
- return <Card><CardHeader><CardTitle>Nueva guía</CardTitle><CardDescription>Perfiles acotados de bienes y combustibles con rutas y registros revisados. Otras modalidades requieren un perfil adicional.</CardDescription></CardHeader><CardContent className="space-y-4"><fieldset disabled={busy||uncertain||!!review} className="grid gap-4 sm:grid-cols-2">
- <div className="space-y-2 sm:col-span-2"><Label htmlFor="gre-profile">Tipo, modalidad y motivo</Label><select id="gre-profile" className={choiceClass} value={profile} onChange={e=>{setProfile(e.target.value as ProductionGuidesProfile);setSeries('');setReference(undefined);setChanged(true);}}>{Object.entries(profiles).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
- {hydro&&!purchase&&<><div><Label htmlFor="gre-fuel-approval">Habilitación de combustible por sede</Label><select id="gre-fuel-approval" className={choiceClass} value={fuelApproval} onChange={e=>setFuelApproval(e.target.value)}><option value="">Seleccione habilitación vigente</option>{approved?.hydrocarbonApprovals?.map((a,i)=>a.profile===profile&&a.branchId===catalog?.emissionPoints.find(p=>p.id===point)?.branchId?<option key={i} value={i}>{a.family} · {a.carrierLegalName??a.senderRegistration} · hasta {a.validUntil}</option>:null)}</select></div>{field('gre-scop','Código de autorización SCOP (11 dígitos)',scop,setScop)}{!priv&&field('gre-handover','Fecha de entrega al transportista',handover,setHandover,'date')}</>}
- <div className="space-y-2"><Label htmlFor="gre-series">Serie con concesión vigente</Label><select id="gre-series" className={choiceClass} value={series} onChange={e=>{setSeries(e.target.value);setReference(undefined);setChanged(true);}}><option value="">Seleccione serie</option>{usable.map(s=><option key={s.id} value={s.id}>{s.series} · PRODUCTION</option>)}</select>{!usable.length&&<p className="text-xs text-muted-foreground">No hay series autorizadas para este perfil y actor.</p>}</div>
- {field('gre-issue','Fecha y hora de emisión',date,setDate,'datetime-local')}{!carrier&&field('gre-transfer','Inicio del traslado',transfer,setTransfer,'date')}
- {carrier?<><div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">{field('gre-ref-ruc','RUC remitente de la GRE 09',refRuc,setRefRuc)}{field('gre-ref-series','Serie GRE 09',refSeries,setRefSeries)}{field('gre-ref-number','Número GRE 09',refNumber,setRefNumber)}</div><Button variant="outline" disabled={!series} onClick={()=>void loadReference()}>Cargar GRE 09 y sus bienes</Button>{reference&&<p className="text-sm">{reference.projection.sender.legalName} → {reference.projection.recipient.legalName} · {reference.projection.grossWeight} {reference.projection.weightUnit} · {reference.projection.items.length} bienes</p>}</>:<>
- {purchase?<><p className="text-sm sm:col-span-2">Compra privada: el comprador emite como remitente y destinatario. Partida del proveedor y llegada a la dirección revisada. La sede emisora autoriza la serie y puede tener otra dirección. Declare cantidades y peso; no se infieren conversiones.</p>{field('gre-supplier-ruc','RUC proveedor',supplierRuc,setSupplierRuc)}{field('gre-supplier-name','Razón social proveedor',supplierName,setSupplierName)}</>:<>{field('gre-recipient-ruc','RUC destinatario',recipientRuc,setRecipientRuc)}{field('gre-recipient-name','Razón social destinatario',recipientName,setRecipientName)}</>}
- <div className="space-y-2 sm:col-span-2"><Label htmlFor="gre-route">Origen → destino aprobados (ubigeo y dirección)</Label><select id="gre-route" className={choiceClass} value={route} onChange={e=>{setRoute(e.target.value);setChanged(true);}}><option value="">Seleccione ruta</option>{approved?.routes.map((r,i)=><option key={i} value={i}>{r.origin.ubigeo} · {r.origin.address} → {r.destination.ubigeo} · {r.destination.address}</option>)}</select></div>
- {field('gre-weight','Peso bruto',weight,setWeight)}<div className="space-y-2"><Label htmlFor="gre-weight-unit">Unidad de peso</Label><select id="gre-weight-unit" className={choiceClass} value={weightUnit} onChange={e=>setWeightUnit(e.target.value)}><option value="KGM">KGM · Kilogramos</option><option value="TNE">TNE · Toneladas</option></select></div>
- <div className="space-y-3 sm:col-span-2"><Label>Bienes y unidades del catálogo aprobado</Label>{goods.map((g,i)=><div className="flex flex-wrap gap-2" key={i}><select aria-label={`Bien ${i+1}`} className={`${choiceClass} min-w-40 flex-1`} value={g.code} onChange={e=>{setGoods(rows=>rows.map((v,j)=>j===i?{...v,code:e.target.value}:v));setChanged(true);}}><option value="">Seleccione bien</option>{approved?.goods.filter(g=>hydro?g.classification==='HYDROCARBON':g.classification!=='HYDROCARBON').map(m=><option key={m.code} value={m.code}>{m.code} · {m.description} · {m.unitCode}</option>)}</select><Input aria-label={`Cantidad del bien ${i+1}`} className="w-32" inputMode="decimal" value={g.quantity} onChange={e=>{setGoods(rows=>rows.map((v,j)=>j===i?{...v,quantity:e.target.value}:v));setChanged(true);}}/>{purchase&&<><select aria-label={`Habilitación del bien ${i+1}`} className={`${choiceClass} min-w-40 flex-1`} value={g.approvalIndex??''} onChange={e=>{setGoods(rows=>rows.map((v,j)=>j===i?{...v,approvalIndex:e.target.value}:v));setChanged(true);}}><option value="">Habilitación de la familia</option>{approved?.hydrocarbonApprovals?.map((a,n)=>a.profile==='GRE09_HYDROCARBON_PRIVATE02_V1'&&a.family===approved.goods.find(m=>m.code===g.code)?.family&&a.branchId===catalog?.emissionPoints.find(p=>p.id===point)?.branchId?<option key={n} value={n}>{a.family} · {a.supplier.legalName} · {a.vehiclePlate} · hasta {a.validUntil}</option>:null)}</select><Input aria-label={`SCOP del bien ${i+1}`} className="w-40" inputMode="numeric" maxLength={11} placeholder="SCOP 11 dígitos" value={g.scopCode??''} onChange={e=>{setGoods(rows=>rows.map((v,j)=>j===i?{...v,scopCode:e.target.value}:v));setChanged(true);}}/></>}{goods.length>1&&<Button variant="outline" onClick={()=>{setGoods(rows=>rows.filter((_,j)=>j!==i));setChanged(true);}}>Quitar</Button>}</div>)}<Button variant="outline" onClick={()=>{setGoods(rows=>[...rows,{code:'',quantity:'1'}]);setChanged(true);}}>Agregar bien</Button></div>
- </>}
- {(priv||carrier)&&<><div className="space-y-2"><Label htmlFor="gre-vehicle">Vehículo autorizado</Label><select id="gre-vehicle" className={choiceClass} value={vehicle} onChange={e=>setVehicle(e.target.value)}><option value="">Seleccione vehículo</option>{approved?.vehicles.filter(v=>carrier?!!v.tuc:!!v.registration).map(v=><option key={v.plate} value={approved.vehicles.indexOf(v)}>{v.plate} · {carrier?v.tuc:v.registration}</option>)}</select></div><div className="space-y-2"><Label htmlFor="gre-driver">Conductor autorizado</Label><select id="gre-driver" className={choiceClass} value={driver} onChange={e=>setDriver(e.target.value)}><option value="">Seleccione conductor</option>{approved?.drivers.map((d,i)=><option key={i} value={i}>{d.firstName} {d.lastName} · licencia {d.license}</option>)}</select></div></>}
- {!priv&&!hydro&&<>{!carrier&&<>{field('gre-carrier-ruc','RUC transportista',carrierRuc,setCarrierRuc)}{field('gre-carrier-name','Razón social transportista',carrierName,setCarrierName)}</>}{field('gre-mtc','Registro MTC',mtc,setMtc)}</>}
- </fieldset>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{uncertain?<div className="space-y-3"><p role="status" className="text-sm">La solicitud quedó registrada o pendiente de comprobar. Consulte la reserva; no envíe otra operación para el mismo traslado.</p><Button variant="outline" disabled={busy} onClick={()=>void recover()}>Consultar reserva de esta solicitud</Button><Button variant="outline" disabled={busy||!recorded} onClick={()=>{setRecorded(false);setOperation(undefined);setUncertain(false);setError(undefined);}}>Preparar otro traslado</Button></div>:review?<section aria-label="Revisión de la operación" className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">Revisión de la operación</h3><p className="text-sm font-semibold">Envío GRE real · PRODUCTION. Ventas: {issuer?.environment}. Se requiere concesión vigente; esta operación no habilita facturas ni convierte ventas Beta.</p><p className="text-sm">{profiles[review.profile]} · {issuer?.legalName} · RUC {issuer?.ruc}</p><dl className="grid gap-2 text-sm sm:grid-cols-2"><div><dt>Destinatario</dt><dd>{review.body.recipient.ruc} · {review.body.recipient.legalName}</dd></div><div><dt>Inicio del traslado</dt><dd>{review.body.transferDate}</dd></div><div><dt>Partida</dt><dd>{review.body.origin.ubigeo} · {review.body.origin.address}</dd></div><div><dt>Llegada</dt><dd>{review.body.destination.ubigeo} · {review.body.destination.address}</dd></div><div><dt>Peso bruto declarado</dt><dd>{review.body.grossWeight} {review.body.weightUnit}</dd></div></dl><ul className="space-y-1 text-sm">{review.body.items.map((i:any,n:number)=><li key={n}>{i.code} · {i.description} · {i.quantity} {i.unitCode}</li>)}</ul>{review.body.supplier&&<p className="text-sm">Proveedor: {review.body.supplier.ruc} · {review.body.supplier.legalName}</p>}{review.body.hydrocarbon?.schemaVersion==='factuez.gre-hydrocarbon.v2'?<ul className="space-y-1 text-sm">{review.body.hydrocarbon.items.map((i:any)=><li key={i.code}>{i.code} · {i.family} · SCOP {i.scopCode}</li>)}</ul>:review.body.hydrocarbon&&<p className="text-sm">Familia: {review.body.hydrocarbon.family} · SCOP: {review.body.hydrocarbon.scopCode??'No exigido por la habilitación revisada'}</p>}<p className="text-sm">Confirmar reserva numeración PRODUCTION y solicita el envío GRE real a SUNAT. El traslado requiere revisar la respuesta y los originales.</p><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={()=>void confirmIssue()}>Confirmar envío GRE real</Button><Button disabled={busy} variant="outline" onClick={()=>setReview(undefined)}>Volver al formulario</Button></div></section>:<Button disabled={busy||!c.ready||!series} onClick={()=>void issue()}>Revisar operación</Button>}
- </CardContent></Card>;
+
+function GuideContext({company,branch,points}:{company:{ruc:string;legalName:string};branch:string;points:{id:string;name:string;code:string}[]}) {
+  const {dirty}=useWorkspace();
+  const [point,setPoint]=useState(points[0]?.id??'');
+  const [tab,setTab]=useState<Tab>('Borradores');
+  const [draft,setDraft]=useState<string|null>(null),[document,setDocument]=useState<string|null>(null);
+  const tabButtons=useRef<Array<HTMLButtonElement|null>>([]);
+  const capability=useResource<Capability>(point?'/api/v1/production-guides/capabilities?pointId='+encodeURIComponent(point):undefined);
+  const selectPoint=(value:string)=>{
+    if(value===point||dirty&&!window.confirm('Hay cambios sin guardar. ¿Cambiar el punto de emisión?'))return;
+    setPoint(value);setDraft(null);setDocument(null);
+  };
+  function switchTab(next:Tab) {
+    if(next===tab)return true;
+    if(dirty&&!window.confirm('Hay cambios sin guardar. ¿Cambiar de panel?'))return false;
+    setTab(next);return true;
+  }
+  function tabKeys(e:KeyboardEvent<HTMLButtonElement>,index:number) {
+    const target=e.key==='Home'?0:e.key==='End'?tabs.length-1:e.key==='ArrowRight'?(index+1)%tabs.length:
+      e.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:-1;
+    if(target<0)return;
+    e.preventDefault();
+    if(switchTab(tabs[target]))tabButtons.current[target]?.focus();
+  }
+
+  return <div className="space-y-5">
+    <div className="grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+      <div><p className="break-words font-medium">{company.legalName} · RUC {company.ruc}</p>
+        <p className="text-sm text-muted-foreground">Sede {branch}</p></div>
+      <div className="min-w-0 space-y-1"><Label htmlFor="gre-point">Punto de emisión</Label>
+        <select id="gre-point" className={choiceClass+' w-full sm:w-auto'} value={point} onChange={e=>selectPoint(e.target.value)}>
+          <option value="">Seleccione</option>{points.map(p=><option key={p.id} value={p.id}>{p.name} · {p.code}</option>)}</select></div>
+    </div>
+    <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+      <a className="underline" href="/guide-settings">Administración GRE, series y permisos</a>
+      <a className="underline" href="/sunat-settings">Configuración fiscal</a>
+      <a className="underline" href="/guides/laboratory">Laboratorio GRE</a>
+    </div>
+    <div role="tablist" aria-label="Gestión de guías de remisión" className="flex flex-wrap gap-2">
+      {tabs.map((name,i)=><Button key={name} role="tab" id={'gre-tab-'+i} aria-controls="gre-work-panel" aria-selected={tab===name}
+        tabIndex={tab===name?0:-1} variant={tab===name?'default':'outline'} ref={node=>{tabButtons.current[i]=node;}}
+        onKeyDown={e=>tabKeys(e,i)} onClick={()=>switchTab(name)}>{name}</Button>)}
+    </div>
+    <div id="gre-work-panel" role="tabpanel" aria-labelledby={'gre-tab-'+tabs.indexOf(tab)} tabIndex={0} className="space-y-5" key={tab+':'+point}>
+      {tab==='Borradores'&&<>
+        {point&&<details className="space-y-2 rounded-lg border p-3 text-sm"><summary>Requisitos para emitir en el punto seleccionado</summary>
+          {capability.error?<ErrorState message={capability.error} retry={capability.reload}/>:capability.data?.blockers.length?
+            <ul className="list-disc space-y-1 pl-5">{capability.data.blockers.map((b,i)=><li key={i}>{b}</li>)}</ul>:
+            <p>{capability.data?'El servidor vuelve a comprobar los requisitos al confirmar.':'Consultando requisitos…'}</p>}
+        </details>}
+        <GreDraftWorkspace point={point} selected={draft} onSelect={setDraft} capability={capability.data}
+          onIssued={id=>{if(switchTab('Emitidas'))setDocument(id);}}/>
+      </>}
+      {tab!=='Borradores'&&<GreDocumentsWorkspace selected={document} onSelect={setDocument} point={point} manage={tab==='Gestión'}
+        onDraft={id=>{setDraft(id);switchTab('Borradores');}}/>}
+    </div>
+  </div>;
 }

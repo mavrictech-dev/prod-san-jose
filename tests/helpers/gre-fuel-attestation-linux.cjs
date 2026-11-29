@@ -2,7 +2,8 @@
 // Real Dockerfile SUNAT image; only owned loopback fixture ports are bridged.
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto'),{spawn,spawnSync}=require('node:child_process');
 async function start({dir,env,privatePorts,publicPorts,pgPort,redisPort,config,result}){
- const name='factuez-fuel-sunat-'+randomUUID(),label='factuez.gre.fuel.sunat='+name,image='factuez-gre-fuel-review/sunat:node22',servers=[],sockets=new Set(),execs=new Set();
+ const name='factuez-fuel-sunat-'+randomUUID(),label='factuez.gre.fuel.sunat='+name,servers=[],sockets=new Set(),execs=new Set();
+ const image=process.env.FACTUEZ_MANAGEMENT_TEST_LINUX==='true'?'factuez-gre-management-review/sunat:node22-final':'factuez-gre-fuel-review/sunat:node22';
  const docker=args=>{const r=spawnSync('docker',['--context','desktop-linux',...args],{encoding:'utf8',windowsHide:true,timeout:30000,maxBuffer:1024*1024});assert.equal(r.status,0,'SYNTHETIC_LINUX_DOCKER_FAILED');return r.stdout.trim();};
  const inbound=[privatePorts.sunat,publicPorts.sunat],outbound=[pgPort,redisPort,privatePorts.billing,publicPorts.billing,publicPorts.identity],bridges=[];
  try{

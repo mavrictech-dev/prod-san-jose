@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type {GreHistoryArtifact} from '@factuez/contracts';
 import type { ProductionGuidesIssued as Issued,ProductionGuidesResult as Result,ProductionGuidesSigner,ProductionGuidesStatusEvent,ProductionGuidesArtifactKind as Kind,ProductionGuidesArtifact as Artifact } from '@factuez/contracts/production-guides';
 import { productionGuidesHash as hash,productionGuidesBytesHash as bytesHash,productionGuidesUuid,validateProductionGuidesResult } from '@factuez/sunat-core/dist/production-guides';
 export interface ProductionGuidesSql { $queryRawUnsafe<T=unknown>(sql:string,...values:any[]):Promise<T>; $executeRawUnsafe(sql:string,...values:any[]):Promise<number> }
@@ -50,6 +51,9 @@ export class ProductionGuidesStore {
  async artifact(id:string,kind:Kind):Promise<Artifact>{
   const a=(await this.db.$queryRawUnsafe<Artifact[]>('SELECT "name","mediaType","sha256","bytes" FROM "ProductionGuidesArtifact" WHERE "documentId"=$1::uuid AND "kind"=$2',id,kind))[0];
   if(!a||bytesHash(Buffer.from(a.bytes))!==a.sha256)throw Error('GRE_ORIGINAL_UNAVAILABLE_OR_CHANGED');return {...a,bytes:Buffer.from(a.bytes)};
+ }
+ async artifactMetadata(id:string):Promise<GreHistoryArtifact[]>{
+  return this.db.$queryRawUnsafe<GreHistoryArtifact[]>('SELECT kind,name,"mediaType",sha256,octet_length(bytes) AS size FROM "ProductionGuidesArtifact" WHERE "documentId"=$1::uuid ORDER BY kind',id);
  }
  async pending(limit=20){if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('GRE_LIMIT_INVALID');return this.db.$queryRawUnsafe<{documentId:string}[]>('SELECT "documentId" FROM "ProductionGuidesJob" WHERE "state" IN (\'RESERVED\',\'PREPARED\',\'TICKET\') ORDER BY "updatedAt" LIMIT $1',limit);}
  /** Outbox relay acknowledges only after a protected Billing sink accepted the signed sequential event. */

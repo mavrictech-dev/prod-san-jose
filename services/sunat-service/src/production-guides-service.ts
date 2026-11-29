@@ -1,4 +1,5 @@
 import { ForbiddenException,NotFoundException,ServiceUnavailableException } from '@nestjs/common';
+import type {GreHistoryReadRequest,GreHistoryChunkRequest,ProductionGuidesSigner} from '@factuez/contracts';
 import { X509Certificate } from 'node:crypto';
 import type { ProductionGuidesIssued as Issued,ProductionGuidesSnapshot as Snapshot,ProductionGuidesGrant as Grant,ProductionGuidesOwnerPort,ProductionGuidesVerifier,ProductionGuidesReadPort,ProductionGuidesReference09,ProductionGuidesArtifactKind as Kind } from '@factuez/contracts/production-guides';
 import { buildProductionGuidesXml,validateProductionGuidesSnapshot,productionGuidesSafeMessage,productionGuidesHash as hash,productionGuidesBytesHash as bytesHash,productionGuidesExact as exact,productionGuidesUuid } from '@factuez/sunat-core/dist/production-guides';
@@ -9,12 +10,21 @@ import type { CdrSignatureTrustService } from './infrastructure/crypto/cdr-signa
 import type { ProductionGuidesCrypto } from './production-guides-crypto';
 import type { ProductionGuidesTransport } from './production-guides-transport';
 import { ProductionGuidesStore,type ProductionGuidesJob } from './production-guides-store';
-export type ProductionGuidesSunatOptions={enabled:()=>boolean;owner:ProductionGuidesOwnerPort;ownerVerifier:ProductionGuidesVerifier;
+import {ProductionGuidesHistoricalRead} from './production-guides-history';
+export type ProductionGuidesSunatOptions={enabled:()=>boolean;owner:ProductionGuidesOwnerPort;ownerVerifier:ProductionGuidesVerifier;historySigner?:ProductionGuidesSigner;
  referenceOwner:(requester:Snapshot)=>Promise<Issued>;crypto:ProductionGuidesCrypto;transport:ProductionGuidesTransport;cdr:Pick<CdrSignatureTrustService,'verify'>;
  pdf:(snapshot:Snapshot,result:ProductionGuidesJob['result'],manifest:NonNullable<ProductionGuidesJob['manifest']>)=>Promise<Buffer>;now?:()=>string};
 /** No bootstrap side effects. Main wires the explicit outbox/worker adapters to these capabilities. */
 export class ProductionGuidesService implements ProductionGuidesReadPort {
- constructor(private readonly store:ProductionGuidesStore,private readonly options?:ProductionGuidesSunatOptions){if(options&&store.source!==options.transport.source)throw Error('GRE_SOURCE_MISMATCH');}
+ private readonly history?:ProductionGuidesHistoricalRead;
+ constructor(private readonly store:ProductionGuidesStore,private readonly options?:ProductionGuidesSunatOptions){
+  if(options&&store.source!==options.transport.source)throw Error('GRE_SOURCE_MISMATCH');
+  if(options?.historySigner) this.history=new ProductionGuidesHistoricalRead(store,{
+   signer:options.historySigner,ownerVerifier:options.ownerVerifier,cdr:options.cdr,originals:job=>this.originals(job),pdf:options.pdf,
+  });
+ }
+ historyRead(raw:GreHistoryReadRequest){if(!this.history)throw new ServiceUnavailableException('Lectura histórica GRE no instalada');return this.history.read(raw);}
+ historyChunk(raw:GreHistoryChunkRequest){if(!this.history)throw new ServiceUnavailableException('Lectura histórica GRE no instalada');return this.history.chunk(raw);}
  private enabled(){if(!this.options?.enabled())throw new ServiceUnavailableException('Guías productivas SUNAT deshabilitadas');return this.options;}
  private check(e:Issued){
   const o=this.enabled();exact(e,['eventId','eventType','snapshot','snapshotSha256','seal']);productionGuidesUuid(e.eventId);

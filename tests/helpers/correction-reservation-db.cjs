@@ -23,7 +23,7 @@ async function withCorrectionDatabase(work){
     const sql=s=>docker(['exec','-i',container,'psql','-X','-U','postgres','-d','b2b_corrections_synthetic','-v','ON_ERROR_STOP=1'],s);
     sql(ddl.stdout);sql(readFileSync(resolve(service,'b2b-correction-holds-schema.candidate.sql'),'utf8'));
     pool=new Pool({host:'127.0.0.1',port:5432,database:'b2b_corrections_synthetic',user:'postgres',password,max:8,stream:()=>new Stream(),connectionTimeoutMillis:10000});pool.on('error',()=>{});client=new PrismaClient({adapter:new PrismaPg(pool)});
-    return await work({client,pool,local});
+    return await work({client,pool,local,dockerFixture:{container,run}});
   }finally{
     await client?.$disconnect();if(pool&&!pool.ended)await pool.end();if(container){const labels=JSON.parse(docker(['inspect','--format','{{json .Config.Labels}}',container]));assert.equal(labels['factuez.correction.holds.test'],run);docker(['stop','--time','1',container]);}
   }

@@ -57,8 +57,9 @@ export type ProductionGuidesStatusEvent = { eventId: string; eventType: typeof P
 export type ProductionGuidesGrant = ProductionGuidesScope & { createdByActor?:ProductionGuidesServiceActor; actorId: string; version: number; enabled: boolean;
  profiles: ProductionGuidesProfile[]; credentialRevision: number; certificateFingerprint: string;
  rulesSha256: string; xsdSha256: string; expiresAt: string };
-export interface ProductionGuidesSigner { sign(value: unknown, purpose: 'ISSUED' | 'STATUS'): ProductionGuidesSeal }
-export interface ProductionGuidesVerifier { verify(value: unknown, seal: ProductionGuidesSeal, purpose: 'ISSUED' | 'STATUS'): boolean }
+export type ProductionGuidesSealPurpose = 'ISSUED'|'STATUS'|'HISTORY_READ'|'HISTORY_RESULT';
+export interface ProductionGuidesSigner { sign(value: unknown, purpose: ProductionGuidesSealPurpose): ProductionGuidesSeal }
+export interface ProductionGuidesVerifier { verify(value: unknown, seal: ProductionGuidesSeal, purpose: ProductionGuidesSealPurpose): boolean }
 export interface ProductionGuidesOwnerPort {
  /** Revalidate current native owner, grant version and scope; never trust an event alone. */
  current(event: ProductionGuidesIssued): Promise<ProductionGuidesGrant>;

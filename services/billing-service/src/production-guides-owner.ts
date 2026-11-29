@@ -6,21 +6,31 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { randomUUID } from 'node:crypto';
 import {fiscalRuc} from '@factuez/sunat-core/dist/fiscal-note';
 import { allowsResource, reviewGuideDeclarations, validateGuideSettingsWrite, type AccessScope } from '@factuez/contracts';
+import type {GreHistoryReadRequest,GreHistoryChunkRequest,GreHistoryReadResult,GreHistoryChunk} from '@factuez/contracts';
+import {getGreCommand,managementIdempotencyConflict,managementLockOperation} from './gre-management-store';
 import type { ProductionGuidesIssued as Issued, ProductionGuidesGrant as Grant, ProductionGuidesSnapshot as Snapshot, ProductionGuidesSigner, ProductionGuidesVerifier, ProductionGuidesReadPort, ProductionGuidesStatusEvent, ProductionGuidesArtifactKind } from '@factuez/contracts/production-guides';
 const PRODUCTION_GUIDES_ISSUED = 'billing.production-guides.issued.v1' as const;
 import { hydrocarbonItemFamily, productionGuidesHash as hash, productionGuidesExact as exact, productionGuidesUuid as uuid, validateProductionGuidesSnapshot, validateProductionGuidesResult, PRODUCTION_GUIDES_XSD_SHA256 } from '@factuez/sunat-core/dist/production-guides';
 export interface ProductionGuidesRaw { $queryRawUnsafe<T=unknown>(sql:string,...args:any[]):Promise<T>; $executeRawUnsafe(sql:string,...args:any[]):Promise<number> }
 export interface ProductionGuidesBillingDb extends ProductionGuidesRaw { $transaction<T>(work:(tx:ProductionGuidesRaw)=>Promise<T>,options?:any):Promise<T> }
 export type ProductionGuidesActor=({userId:string;service?:never;principalId?:never}|{userId?:never;service:ServiceActor;principalId:string})&{scope:AccessScope};
+type ManagedConfirmation = {draftId:string;generation:number};
+type GreHistoricalSunatPort={historyRead(input:GreHistoryReadRequest):Promise<GreHistoryReadResult>;historyChunk(input:GreHistoryChunkRequest):Promise<GreHistoryChunk>};
 export type ProductionGuidesBillingOptions={enabled:()=>boolean; signer:ProductionGuidesSigner; ownerVerifier:ProductionGuidesVerifier; statusVerifier:ProductionGuidesVerifier;
  authority?:NativeB2bBillingAuthority;
  serviceCurrent?:(actor:ServiceActor,scope:ProductionGuidesScope)=>Promise<{scope:AccessScope;active:boolean;canIssue:boolean}>;
  actorCurrent:(userId:string)=>Promise<{scope:AccessScope;active:boolean;canIssue:boolean}>;
- sunat:ProductionGuidesReadPort & {admit(snapshot:Snapshot,grant:Grant):Promise<void>;grantEvidence(scope:import('@factuez/contracts/production-guides').ProductionGuidesScope,profiles:Grant['profiles'],credentialRevision:number):Promise<Pick<Grant,'credentialRevision'|'certificateFingerprint'|'rulesSha256'|'xsdSha256'>>}; readiness?:(scope:{companyId:number;issuerRuc:string})=>Promise<any>; now?:()=>string};
+ sunat:ProductionGuidesReadPort & Partial<GreHistoricalSunatPort> & {admit(snapshot:Snapshot,grant:Grant):Promise<void>;grantEvidence(scope:import('@factuez/contracts/production-guides').ProductionGuidesScope,profiles:Grant['profiles'],credentialRevision:number):Promise<Pick<Grant,'credentialRevision'|'certificateFingerprint'|'rulesSha256'|'xsdSha256'>>}; readiness?:(scope:{companyId:number;issuerRuc:string})=>Promise<any>; now?:()=>string};
 const latest=`SELECT "payload" FROM "ProductionGuidesGrant" WHERE "seriesCounterId"=$1::uuid AND "actorId"=$2::uuid ORDER BY "version" DESC LIMIT 1`;
 /** Native company/branch/point/counter ownership is reloaded on every command/read. */
 export class ProductionGuidesOwner {
  constructor(private readonly db:ProductionGuidesBillingDb,private readonly options?:ProductionGuidesBillingOptions){}
+ historicalRuntime(){
+  const c=this.options;
+  if(!c||!c.sunat.historyRead||!c.sunat.historyChunk)throw new ServiceUnavailableException({code:'GRE_HISTORY_UNAVAILABLE',message:'La lectura histórica GRE no está instalada.'});
+  return {ownerVerifier:c.ownerVerifier,statusVerifier:c.statusVerifier,signer:c.signer,
+   historyRead:(input:GreHistoryReadRequest)=>c.sunat.historyRead!(input),historyChunk:(input:GreHistoryChunkRequest)=>c.sunat.historyChunk!(input)};
+ }
  private actorId(actor:ProductionGuidesActor){if(actor.service&&actor.principalId!==nativeServicePrincipalId(actor.service.clientId))throw new ForbiddenException('INVALID_ISSUANCE_ACTOR');return actor.service?actor.principalId:actor.userId;}
  private async live(id:string,service:ServiceActor|undefined,scope:ProductionGuidesScope){
   if(service){if(id!==nativeServicePrincipalId(service.clientId)||!this.options?.serviceCurrent)throw new ForbiddenException('SERVICE_GRANT_REQUIRED');return this.options.serviceCurrent(service,scope);}
@@ -37,10 +47,19 @@ export class ProductionGuidesOwner {
  private businessRuc(ruc:unknown){try{fiscalRuc(ruc,'issuerRuc');}catch{throw new ForbiddenException('GRE nativa requiere un RUC fiscal de negocio válido; el laboratorio RUC00 está separado');}}
  private async native(tx:ProductionGuidesRaw,id:string,actor:ProductionGuidesActor,write=false){
   uuid(id);uuid(this.actorId(actor));
-  const rows=await tx.$queryRawUnsafe<any[]>(`SELECT s."id" AS "seriesCounterId",s."series",s."nextNumber",p."id" AS "pointId",b."id" AS "branchId",b."establishmentCode",c."id" AS "companyId",c."ruc" AS "issuerRuc",c."legalName",c."configVersion",b."masterRevision" AS "branchRevision",p."masterRevision" AS "pointRevision",s."masterRevision" AS "seriesRevision"
+  const sql=`SELECT s."id" AS "seriesCounterId",s."series",s."nextNumber",p."id" AS "pointId",b."id" AS "branchId",b."establishmentCode",c."id" AS "companyId",c."ruc" AS "issuerRuc",c."legalName",c."configVersion",b."masterRevision" AS "branchRevision",p."masterRevision" AS "pointRevision",s."masterRevision" AS "seriesRevision"
    FROM "SeriesCounter" s JOIN "EmissionPoint" p ON p."id"=s."emissionPointId" AND p."companyId"=s."companyId" JOIN "Branch" b ON b."id"=p."branchId" AND b."companyId"=p."companyId" JOIN "CompanySettings" c ON c."id"=s."companyId"
-   WHERE s."id"=$1::uuid AND s."active" AND p."active" AND b."active" AND c."active" AND c."environment" IN ('BETA','PRODUCTION') AND s."environment"='PRODUCTION' AND s."documentType"='DESPATCH_ADVICE' AND s."series"~'^[TV][A-Z0-9]{3}$' ${write?'FOR UPDATE OF s FOR SHARE OF p,b,c':''}`,id);
-  const n=rows[0];if(!n||!n.establishmentCode||!allowsResource(actor.scope,n.branchId,n.pointId,n.seriesCounterId))throw new ForbiddenException('Guía fuera de sede, establecimiento o alcance');this.businessRuc(n.issuerRuc);return n;
+   WHERE s."id"=$1::uuid AND s."active" AND p."active" AND b."active" AND c."active" AND c."environment" IN ('BETA','PRODUCTION') AND s."environment"='PRODUCTION' AND s."documentType"='DESPATCH_ADVICE' AND s."series"~'^[TV][A-Z0-9]{3}$'`;
+  const allowed=(n:any)=>Boolean(n?.establishmentCode&&allowsResource(actor.scope,n.branchId,n.pointId,n.seriesCounterId));
+  const first=(await tx.$queryRawUnsafe<any[]>(sql,id))[0];
+  if(!allowed(first))throw new ForbiddenException('Guía fuera de sede, establecimiento o alcance');
+  if(!write){this.businessRuc(first.issuerRuc);return first;}
+  await tx.$queryRawUnsafe('SELECT id FROM "CompanySettings" WHERE id=$1 FOR SHARE',first.companyId);
+  await tx.$queryRawUnsafe('SELECT id FROM "Branch" WHERE id=$1::uuid AND "companyId"=$2 FOR SHARE',first.branchId,first.companyId);
+  await tx.$queryRawUnsafe('SELECT id FROM "EmissionPoint" WHERE id=$1::uuid AND "companyId"=$2 FOR SHARE',first.pointId,first.companyId);
+  const n=(await tx.$queryRawUnsafe<any[]>(sql+' FOR UPDATE OF s',id))[0];
+  if(!allowed(n)||n.companyId!==first.companyId||n.branchId!==first.branchId||n.pointId!==first.pointId)throw new ConflictException('Cambió el contexto de la serie GRE');
+  this.businessRuc(n.issuerRuc);return n;
  }
  private async grant(tx:ProductionGuidesRaw,counter:string,actor:string){return (await tx.$queryRawUnsafe<{payload:Grant}[]>(latest,counter,actor))[0]?.payload;}
  private scope(n:any){return {companyId:n.companyId,issuerRuc:n.issuerRuc,branchId:n.branchId,pointId:n.pointId,seriesCounterId:n.seriesCounterId,establishmentCode:n.establishmentCode};}
@@ -144,14 +163,28 @@ export class ProductionGuidesOwner {
  }
 
  async issue(raw:unknown,operationId:string,actor:ProductionGuidesActor,serviceContext?:NativeServiceContext){
+  this.enabled();
+  return this.db.$transaction(tx=>this.issueInTransaction(tx,raw,operationId,actor,serviceContext),{maxWait:5000,timeout:30000});
+ }
+
+ async issueInTransaction(tx:ProductionGuidesRaw,raw:unknown,operationId:string,actor:ProductionGuidesActor,serviceContext?:NativeServiceContext,managed?:ManagedConfirmation){
   const options=this.enabled();uuid(operationId);inputField('request','GRE_INPUT_INVALID',()=>exact(raw,['seriesCounterId','profile','body']));const input=structuredClone(raw) as any;inputField('seriesCounterId','GRE_INPUT_INVALID',()=>uuid(input.seriesCounterId));
   const requestSha256=hash({actorId:this.actorId(actor),input});
-  return this.db.$transaction(async tx=>{
-   await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1,0))','production-guides-operation:'+operationId);
+   await managementLockOperation(tx,operationId);
+   const table=(await tx.$queryRawUnsafe<{ready:boolean}[]>(`SELECT to_regclass('"ProductionGuidesManagementCommand"') IS NOT NULL AS ready`))[0];
+   const command=table?.ready?await getGreCommand(tx,operationId):undefined;
+   if(command||managed){
+    if(!command||!managed||actor.service||serviceContext||command.action!=='CONFIRM'||command.actorId!==actor.userId||command.targetId!==managed.draftId)throw managementIdempotencyConflict();
+    const proof=(await tx.$queryRawUnsafe<{ok:boolean}[]>(`SELECT EXISTS(SELECT 1 FROM "ProductionGuidesDraftAttempt" a JOIN "ProductionGuidesOperationDraft" d ON d.id=a."draftId" AND d."activeAttemptId"=a."operationId"
+      WHERE a."operationId"=$1::uuid AND a."draftId"=$2::uuid AND a.generation=$3 AND a.state='FROZEN' AND d.state='CONFIRMING'
+      AND a."actorId"=$4::uuid AND a."companyId"=$5 AND a."fiscalRequestSha256"=$6 AND a."commandSha256"=$7) AS ok`,
+      operationId,managed.draftId,managed.generation,actor.userId,command.companyId,requestSha256,command.requestSha256))[0];
+    if(!proof?.ok)throw managementIdempotencyConflict();
+   }
    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1,0))','production-guides-grant:'+input.seriesCounterId+':'+this.actorId(actor));
    const n=await this.native(tx,input.seriesCounterId,actor,true);
    const prior=(await tx.$queryRawUnsafe<any[]>('SELECT * FROM "ProductionGuidesReservation" WHERE "operationId"=$1::uuid',operationId))[0];
-   if(prior){if(prior.actorId!==this.actorId(actor)||prior.requestSha256!==requestSha256)throw new ConflictException('Idempotencia usada con otro actor o contenido');return {documentId:prior.documentId,eventId:prior.eventId,deduplicated:true};}
+   if(prior){if(managed||prior.actorId!==this.actorId(actor)||prior.requestSha256!==requestSha256)throw new ConflictException('Idempotencia usada con otro actor o contenido');return {documentId:prior.documentId,eventId:prior.eventId,deduplicated:true};}
    const g=this.checkGrant(await this.grant(tx,n.seriesCounterId,this.actorId(actor)),n,this.actorId(actor),input.profile);
    if(hash(g.createdByActor??null)!==hash(actor.service??null))throw new ForbiddenException('SERVICE_GRANT_REVISION_MISMATCH');
    if(actor.service){const live=await this.live(this.actorId(actor),actor.service,this.scope(n));if(!live.active||!live.canIssue)throw new ForbiddenException('REVOKED_TOKEN');}
@@ -161,6 +194,24 @@ export class ProductionGuidesOwner {
    // Current authoritative product master closes old catalogue misclassification before reservation.
    const master=await tx.$queryRawUnsafe<any[]>('SELECT sku AS code,description,"unitCode","greGoodsFamily" FROM "FuelProduct" WHERE sku=ANY($1::text[]) AND active FOR SHARE',(snapshot.body as any).items.map((i:any)=>i.code));
    const fuel=input.profile.startsWith('GRE09_HYDROCARBON_');
+   if(managed) {
+    const items=(snapshot.body as {items:{code:string;description:string;unitCode:string}[];hydrocarbon?:unknown}).items;
+    const usable=await tx.$queryRawUnsafe<{code:string;description:string;unitCode:string;greGoodsFamily:string}[]>(
+     'SELECT p.sku AS code,p.description,p."unitCode",p."greGoodsFamily" FROM "FuelProduct" p JOIN "ProductCategory" c ON c.id=p."categoryId" JOIN "ProductUnit" u ON u.code=p."unitCode" WHERE p.sku=ANY($1::text[]) AND p.active AND c.active AND u.active FOR SHARE OF p,c,u',
+     items.map(i=>i.code),
+    );
+    if(items.some(i=>!usable.some(p=>p.code===i.code&&p.description===i.description&&p.unitCode===i.unitCode&&
+      p.greGoodsFamily===(fuel?hydrocarbonItemFamily((snapshot.body as any).hydrocarbon,i.code):'NON_REGULATED')))) {
+      throw new ConflictException('Cambió un bien, su clasificación o su unidad. Revise el maestro y el catálogo GRE.');
+    }
+    // The existing evidence port also revalidates pinned CDR trust. A grant
+    // may still be enabled when a trust bundle or credential has changed.
+    const current=await options.sunat.grantEvidence(this.scope(n),[input.profile],g.credentialRevision);
+    if(current.credentialRevision!==g.credentialRevision||current.certificateFingerprint!==g.certificateFingerprint||
+       current.rulesSha256!==g.rulesSha256||current.xsdSha256!==g.xsdSha256) {
+      throw new ConflictException('Cambió la preparación fiscal de la concesión. Revise los requisitos antes de confirmar.');
+    }
+   }
    if(fuel&&(snapshot.body as any).items.some((i:any)=>!master.some(m=>m.code===i.code&&m.description===i.description&&m.unitCode===i.unitCode&&m.greGoodsFamily===hydrocarbonItemFamily((snapshot.body as any).hydrocarbon,i.code))))throw new BadRequestException('El combustible o su unidad/clasificación cambió; revise el maestro y catálogo GRE');
    if(!fuel&&master.some(m=>!['UNCLASSIFIED','NON_REGULATED'].includes(m.greGoodsFamily)))throw new BadRequestException('Los combustibles requieren un perfil GRE de hidrocarburos y una concesión nueva');
    // Pre-number-commit gate: no signing here; SUNAT checks immutable data, production reference, config/trust/rules availability.
@@ -174,7 +225,6 @@ export class ProductionGuidesOwner {
    await tx.$executeRawUnsafe('INSERT INTO "OutboxEvent" ("id","eventType","aggregateId","payload") VALUES ($1::uuid,$2,$3,$4::jsonb)',event.eventId,event.eventType,snapshot.documentId,JSON.stringify(event));
    await tx.$executeRawUnsafe('INSERT INTO "ProductionGuidesReservation" ("documentId","operationId","actorId","requestSha256","snapshotSha256","eventId","event") VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7::jsonb)',snapshot.documentId,operationId,this.actorId(actor),requestSha256,event.snapshotSha256,event.eventId,JSON.stringify(event));
    return {documentId:snapshot.documentId,eventId:event.eventId,deduplicated:false};
-  },{maxWait:5000,timeout:30000});
  }
  private async load(id:string,actor:ProductionGuidesActor){
   uuid(id);const row=(await this.db.$queryRawUnsafe<any[]>('SELECT * FROM "ProductionGuidesReservation" WHERE "documentId"=$1::uuid',id))[0];if(!row)throw new NotFoundException();

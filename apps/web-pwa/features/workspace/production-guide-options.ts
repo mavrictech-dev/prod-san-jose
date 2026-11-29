@@ -1,0 +1,8 @@
+import type {ProductionGuidesProfile,ProductionGuidesGrant} from '@factuez/contracts/production-guides';
+type Good={code:string;description:string;unitCode:string;classification?:string;family?:string};
+type Place={ubigeo:string;address:string;establishmentCode?:string};
+type Driver={identityType:'1'|'4';identityNumber:string;firstName:string;lastName:string;license:string};
+type Vehicle={plate:string;registration?:string;tuc?:string};
+type Series={id:string;series:string;guideType:string;grant:ProductionGuidesGrant|null};
+export type Capability={greServiceEnvironment?:'PRODUCTION';salesEnvironment?:'BETA'|'PRODUCTION';declarations?:{status:string;revision:number;blockers:string[];fiscalTransmission:false};implemented:boolean;installed:boolean;enabled:boolean;ready:boolean;blockers:string[];companyId:number;issuerRuc:string;pointRevision:number;series:Series[];fiscal:{ready?:boolean;blockers?:string[];credentialRevision:number|null;catalogue:{goods:Good[];routes:{origin:Place;destination:Place}[];vehicles:Vehicle[];drivers:Driver[];hydrocarbonApprovals?:import('./gre-hydrocarbon-review').ApprovalDraft[]}|null}|null};
+export const profiles:Record<ProductionGuidesProfile,string>={GRE09_HYDROCARBON_PRIVATE02_V1:'Combustibles · 09 Compra · privado 02, motivo 02 · varias familias',GRE09_HYDROCARBON_PRIVATE04_V1:'Combustibles · 09 entre establecimientos · privado 02, motivo 04',GRE09_HYDROCARBON_PUBLIC01_V1:'Combustibles · 09 venta · contratado público 01, motivo 01',GRE09_PRIVATE04_V1:'09 · Traslado entre establecimientos · privado (02), motivo 04',GRE09_PUBLIC01_V1:'09 · Venta · transporte público (01), motivo 01',GRE31_PUBLIC_SINGLE09_V1:'31 · Transportista · una GRE 09 aceptada, paga remitente'};

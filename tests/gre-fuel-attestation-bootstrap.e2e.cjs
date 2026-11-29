@@ -19,7 +19,7 @@ async function main(options={}){
  const keyHashes=new Map();
  const dir=fs.mkdtempSync(path.join(output,'.ephemeral-')),children=[],servers=[],pools=[],result={synthetic:true,checks:[],failures:[],externalConnections:0};
  let redis;const cleanups=[];const check=(v,name)=>{assert.ok(v,name);result.checks.push(name);};
- try{result.stage='isolated-database';await withCorrectionDatabase(async({pool})=>{
+ try{result.stage='isolated-database';await withCorrectionDatabase(async({pool,dockerFixture})=>{
   const pgServer=net.createServer(socket=>{const upstream=pool.options.stream();upstream.on('error',()=>socket.destroy());socket.on('error',()=>upstream.destroy());socket.pipe(upstream).pipe(socket);upstream.connect(5432,'127.0.0.1');});servers.push(pgServer);const pgPort=await listen(pgServer);
   redis=docker(['run','--pull','never','--rm','-d','--network','none','--label','factuez.gre.bootstrap='+path.basename(dir),'redis:7-alpine','redis-server','--save','','--appendonly','no']);
   const redisServer=net.createServer(socket=>{const c=spawn('docker',['exec','-i',redis,'nc','127.0.0.1','6379'],{windowsHide:true,stdio:['pipe','pipe','ignore']});socket.pipe(c.stdin);c.stdout.pipe(socket);socket.on('close',()=>c.kill());socket.on('error',()=>c.kill());c.stdin.on('error',()=>socket.destroy());});servers.push(redisServer);const redisPort=await listen(redisServer);
@@ -46,16 +46,32 @@ async function main(options={}){
   await billingDb.query(`INSERT INTO "ProductUnit" (code,description) VALUES ('GLL','SYNTHETIC GALON')`);await billingDb.query(`INSERT INTO "ProductCategory" (id,name,"normalizedKey") VALUES ($1,'SYNTHETIC FUEL','synthetic-fuel')`,[id(4)]);await billingDb.query(`INSERT INTO "FuelProduct" (id,sku,description,category,"categoryId","unitCode","taxAffectationCode","greGoodsFamily","updatedAt") VALUES ($1,'SYNTHETIC-DIESEL','DIESEL SYNTHETIC','SYNTHETIC FUEL',$2,'GLL','10','DIESEL',now())`,[id(5),id(4)]);
   await identityDb.query(`INSERT INTO "User" (id,username,"fullName","passwordHash","updatedAt") VALUES ($1,'synthetic-gre','SYNTHETIC ONLY','SYNTHETIC_NOT_A_PASSWORD',now())`,[id(1)]);
   const seedCredentials=options.enabled===false?undefined:await require('./helpers/gre-fuel-attestation-pki.cjs').prepare({root,dir,envs,sunatDb,ruc});
-  for(const side of ['identity','billing','sunat']){result.stage='bootstrap-'+side;
+  async function startSide(side){
    let child;if(side==='sunat'&&options.enabled!==false){const linux=await require('./helpers/gre-fuel-attestation-linux.cjs').start({dir,env:envs.sunat,privatePorts,publicPorts,pgPort,redisPort,config:configs.sunat,result});child=linux.child;cleanups.push(linux.close);}else child=spawn(process.execPath,['--require',path.join(dir,'network.cjs'),path.join(root,'services',side+'-service/dist/main.js')],{cwd:root,env:envs[side],windowsHide:true,stdio:['ignore','pipe','pipe']});children.push(child);let safe=[];const consume=b=>{const text=b.toString();for(const code of ['ECONNREFUSED','ENOTFOUND','SYNTHETIC_EXTERNAL_NETWORK_DENIED','P2021','P2010','EADDRINUSE','MODULE_NOT_FOUND','ReferenceError','SyntaxError','Cannot find module','Cannot read properties',"Nest can't resolve"])if(text.includes(code)&&!safe.includes(code)){safe.push(code);if(code==='SYNTHETIC_EXTERNAL_NETWORK_DENIED')result.externalConnections++;}};child.stdout.on('data',consume);child.stderr.on('data',consume);child.on('exit',code=>{if(code&&!child.intentional)result.failures.push({host:side,startupExit:code,codes:safe});});
-   await wait(async()=>{if(child.exitCode!==null)throw Error('BOOTSTRAP_EXIT');return (await fetch('http://127.0.0.1:'+publicPorts[side]+'/health')).ok;},'REAL_BOOTSTRAP_UNAVAILABLE_'+side);check(true,'real-main-healthy-'+side);
+   await wait(async()=>{if(child.exitCode!==null)throw Error('BOOTSTRAP_EXIT');return (await fetch('http://127.0.0.1:'+publicPorts[side]+'/health')).ok;},'REAL_BOOTSTRAP_UNAVAILABLE_'+side);return child;
+  }
+  let billingFixtureChild;
+  for(const side of ['identity','billing','sunat']){
+   result.stage='bootstrap-'+side;const child=await startSide(side);check(true,'real-main-healthy-'+side);
+   if(side==='billing')billingFixtureChild=child;
+  }
+  async function restartBilling(){
+   const child=billingFixtureChild;
+   assert(child&&child.exitCode===null&&child.spawnargs.includes(path.join(root,'services/billing-service/dist/main.js')));
+   child.intentional=true;
+   await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('SYNTHETIC_BILLING_RESTART_TIMEOUT')),6000);
+    child.once('exit',()=>{clearTimeout(timer);resolve();});
+    if(!child.kill()){clearTimeout(timer);reject(Error('SYNTHETIC_BILLING_RESTART_FAILED'));}
+   });
+   billingFixtureChild=await startSide('billing');
   }
   result.stage='identity-role';const role=(await identityDb.query(`SELECT id FROM "Role" WHERE code='ADMIN'`)).rows[0];await identityDb.query(`INSERT INTO "UserRoleAssignment" ("userId","roleId") VALUES ($1,$2)`,[id(1),role.id]);
   const now=Math.floor(Date.now()/1000),claims={sub:id(1),username:'synthetic-gre',fullName:'SYNTHETIC ONLY',roles:['ADMIN'],permissions:['document.view','document.issue','sunat.configure','series.manage'],scope:{kind:'GLOBAL'},authVersion:1,iat:now,exp:now+600,iss:'factuez-identity',aud:'factuez-services'};const encoded=Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(claims)).toString('base64url'),token=encoded+'.'+createSign('RSA-SHA256').update(encoded).sign(keys.privateKey).toString('base64url');
   const http=(side,url,method='GET',body,auth=token)=>fetch('http://127.0.0.1:'+publicPorts[side]+url,{method,headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   const tls=side=>({ca:fs.readFileSync(configs[side].listener.caFile),cert:fs.readFileSync(configs[side].listener.certFile),key:fs.readFileSync(configs[side].listener.keyFile),rejectUnauthorized:true,minVersion:'TLSv1.2'});
   const privatePost=(from,to,route,body,extra)=>request('https://127.0.0.1:'+privatePorts[to],tls(from),body,route,extra);
-  if(options.work){const tokenFor=overrides=>{const c={...claims,...overrides},encoded=Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url');return encoded+'.'+createSign('RSA-SHA256').update(encoded).sign(keys.privateKey).toString('base64url');};await options.work({identityDb,billingDb,sunatDb,http,privatePost,publicPorts,privatePorts,tokenFor,token,result,root,id,ruc,seedCredentials});for(const[file,expected]of keyHashes)check(createHash('sha256').update(fs.readFileSync(file)).digest('hex')===expected,'synthetic-purpose-key-unchanged-'+path.basename(file));check(result.externalConnections===0,'no-external-network-attempt');return;}
+  if(options.work){const tokenFor=overrides=>{const c={...claims,...overrides},encoded=Buffer.from(JSON.stringify({alg:'RS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(c)).toString('base64url');return encoded+'.'+createSign('RSA-SHA256').update(encoded).sign(keys.privateKey).toString('base64url');};await options.work({identityDb,billingDb,sunatDb,http,privatePost,publicPorts,privatePorts,tokenFor,token,result,root,id,ruc,seedCredentials,dockerFixture,restartBilling});for(const[file,expected]of keyHashes)check(createHash('sha256').update(fs.readFileSync(file)).digest('hex')===expected,'synthetic-purpose-key-unchanged-'+path.basename(file));check(result.externalConnections===0,'no-external-network-attempt');return;}
   let readiness=await privatePost('billing','sunat','/internal/production-guides/sunat/readiness',{companyId:1,issuerRuc:ruc});result.readiness={status:readiness.status,code:readiness.json?.code};check(readiness.status===201,'billing-to-sunat-readiness');check(readiness.json.ready===false&&Array.isArray(readiness.json.blockers),'fiscal-blockers-are-not-transport-failure');
   let source=await privatePost('sunat','billing','/internal/production-guides/billing/catalogue-source',{companyId:1,issuerRuc:ruc});check(source.status===201&&source.json.goods[0].unitCode==='GLL','sunat-to-billing-master-source');
   const wrongIssuer=await privatePost('sunat','billing','/internal/production-guides/billing/catalogue-source',{companyId:1,issuerRuc:'20000000028'});check(wrongIssuer.status===404,'catalogue-source-wrong-ruc-denied');

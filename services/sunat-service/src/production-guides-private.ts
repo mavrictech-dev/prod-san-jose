@@ -1,4 +1,5 @@
 import { Body,Controller,ForbiddenException,Inject,Post,Req,BadRequestException } from '@nestjs/common';
+import type {GreHistoryReadRequest,GreHistoryChunkRequest} from '@factuez/contracts';
 import type { ProductionGuidesGrant as Grant,ProductionGuidesSnapshot as Snapshot,ProductionGuidesIssued as Issued,ProductionGuidesScope,ProductionGuidesStatusEvent,ProductionGuidesArtifactKind as Kind,ProductionGuidesReference09 } from '@factuez/contracts/production-guides';
 import { ProductionGuidesPrivateHttp,productionGuidesPrivatePeer } from '@factuez/sunat-core/dist/production-guides-private';
 import { productionGuidesBytesHash as hash,productionGuidesExact as exact } from '@factuez/sunat-core/dist/production-guides';
@@ -27,4 +28,6 @@ export class ProductionGuidesSunatPrivateController {
  @Post('artifact') async artifact(@Body() body:{event:Issued;kind:Kind},@Req() r:any){this.peer(r);exact(body,['event','kind']);const a=await this.service.artifact(body.event,body.kind);return {name:a.name,mediaType:a.mediaType,sha256:a.sha256,base64:a.bytes.toString('base64')};}
  @Post('pdf') async pdf(@Body() event:Issued,@Req() r:any){this.peer(r);const b=await this.service.pdf(event);return {base64:b.toString('base64'),sha256:hash(b)};}
  @Post('reference-evidence') reference(@Body() requester:Snapshot,@Req() r:any):Promise<ProductionGuidesReference09>{this.peer(r);return this.service.reference09(requester);}
+ @Post('history-read') historyRead(@Body() body:GreHistoryReadRequest,@Req() request:any){this.peer(request);return this.service.historyRead(body);}
+ @Post('history-chunk') historyChunk(@Body() body:GreHistoryChunkRequest,@Req() request:any){this.peer(request);return this.service.historyChunk(body);}
 }

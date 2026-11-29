@@ -30,9 +30,10 @@ export function createProductionGuidesSunat(input:ProductionGuidesSunatAssemblyI
  const transport=new ProductionGuidesRest({http:new ProductionGuidesHttps(),credentials:secrets,authorize:async(action,g)=>{
   if(!enabled()||!['OAUTH_GRE','SUBMIT_GRE','QUERY_TICKET'].includes(action))throw Error('GRE_ACTION_DISABLED');await billing.currentGrant(g);await secrets.inspect(g);
  }});
- const store=new ProductionGuidesStore(input.database,createProductionGuidesSigner(input.statusSigning.keyId,input.statusSigning.key),transport.source);
+ const statusSigner=createProductionGuidesSigner(input.statusSigning.keyId,input.statusSigning.key);
+ const store=new ProductionGuidesStore(input.database,statusSigner,transport.source);
  let service:ProductionGuidesService;
- service=new ProductionGuidesService(store,{enabled,owner:{current:e=>billing.current(e),reference09:s=>service.reference09(s)},referenceOwner:s=>billing.referenceOwner(s),ownerVerifier:createProductionGuidesVerifier(input.ownerPublicKeys),crypto,transport,cdr,pdf:renderProductionGuidesPdf,now:input.now});
+ service=new ProductionGuidesService(store,{enabled,owner:{current:e=>billing.current(e),reference09:s=>service.reference09(s)},referenceOwner:s=>billing.referenceOwner(s),ownerVerifier:createProductionGuidesVerifier(input.ownerPublicKeys),historySigner:statusSigner,crypto,transport,cdr,pdf:renderProductionGuidesPdf,now:input.now});
  const grantEvidence:ProductionGuidesGrantEvidence=async(scope,profiles,revision)=>{
   if(!enabled())throw Error('GRE_DISABLED');productionGuidesExact(scope,['companyId','issuerRuc','branchId','pointId','seriesCounterId','establishmentCode']);
   const c=await readCatalogue(scope.issuerRuc);if(!c||c.companyId!==scope.companyId||!profiles.length||profiles.some(p=>!['GRE09_PRIVATE04_V1','GRE09_PUBLIC01_V1','GRE31_PUBLIC_SINGLE09_V1','GRE09_HYDROCARBON_PRIVATE04_V1','GRE09_HYDROCARBON_PUBLIC01_V1','GRE09_HYDROCARBON_PRIVATE02_V1'].includes(p)))throw Error('GRE_PROFILE_OR_OWNER_UNCONFIGURED');

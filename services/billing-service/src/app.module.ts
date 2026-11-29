@@ -6,7 +6,7 @@ import {NativeB2bReads} from './native-b2b-read';
 import {NativeB2bReadController,NativeB2bBillingPrivateController} from './native-b2b-read.controller';
 import {ProductionGuidesOwner} from './production-guides-owner';
 import {ProductionGuidesBillingRuntime} from './production-guides-runtime';
-import {PRODUCTION_GUIDES_BILLING_CONTROLLERS,GRE_SERIES_ADMINISTRATION_PROVIDER} from './production-guides.module';
+import {PRODUCTION_GUIDES_BILLING_CONTROLLERS,GRE_SERIES_ADMINISTRATION_PROVIDER,GRE_MANAGEMENT_DRAFTS_PROVIDER,GRE_MANAGEMENT_HISTORY_PROVIDER,GRE_MANAGEMENT_DOCUMENTS_PROVIDER} from './production-guides.module';
 import {PRODUCTION_GUIDES_BILLING_PRIVATE_PEERS} from './production-guides-private';
 import {NativeGreListenerLifecycle} from '@factuez/service-access';
 import {CatalogTaxController} from './catalog-tax.controller';
@@ -48,7 +48,7 @@ import { FinancialLedgerCandidateService } from './application/financial-ledger-
 {provide:'NATIVE_GRE_LISTENER',useClass:NativeGreListenerLifecycle},CatalogTaxService,
     ...PRODUCTION_NOTES_BILLING_PROVIDERS,
     PrismaService,NativeB2bBillingAuthority,NativeB2bReads,NativeB2bCommands,
-    StationAdminService,GRE_SERIES_ADMINISTRATION_PROVIDER,
+    StationAdminService,GRE_SERIES_ADMINISTRATION_PROVIDER,GRE_MANAGEMENT_DRAFTS_PROVIDER,GRE_MANAGEMENT_HISTORY_PROVIDER,GRE_MANAGEMENT_DOCUMENTS_PROVIDER,
     GuideOperationalSettingsService,
     ProductAdminService,
     PrintBrandingService,

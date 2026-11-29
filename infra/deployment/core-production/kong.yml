@@ -67,6 +67,135 @@
       "url": "http://billing-service:3002",
       "routes": [
         {
+          "name": "gre-management-read",
+          "paths": [
+            "~/api/v1/production-guides/management/(?:drafts|documents)$",
+            "~/api/v1/production-guides/management/drafts/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:/(?:versions|review))?$",
+            "~/api/v1/production-guides/management/(?:attempts|commands)/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "~/api/v1/production-guides/management/documents/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:/history|/originals/(?:signed-xml|submission-zip|cdr-xml|cdr-zip|pdf)|/evidence/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$"
+          ],
+          "methods": [
+            "GET",
+            "OPTIONS"
+          ],
+          "regex_priority": 242,
+          "protocols": [
+            "http",
+            "https"
+          ],
+          "strip_path": false
+        },
+        {
+          "name": "gre-management-write",
+          "paths": [
+            "~/api/v1/production-guides/management/drafts$",
+            "~/api/v1/production-guides/management/drafts/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/(?:edit|duplicate|archive|restore|confirm)$",
+            "~/api/v1/production-guides/management/attempts/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/reconcile$",
+            "~/api/v1/production-guides/management/documents/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/(?:correction-draft|replacement-draft|entries)$"
+          ],
+          "methods": [
+            "POST",
+            "OPTIONS"
+          ],
+          "regex_priority": 241,
+          "plugins": [
+            {
+              "name": "request-size-limiting",
+              "config": {
+                "allowed_payload_size": 512,
+                "size_unit": "kilobytes",
+                "require_content_length": false
+              }
+            }
+          ],
+          "protocols": [
+            "http",
+            "https"
+          ],
+          "strip_path": false
+        },
+        {
+          "name": "gre-management-evidence",
+          "paths": [
+            "~/api/v1/production-guides/management/documents/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/evidence$"
+          ],
+          "methods": [
+            "POST",
+            "OPTIONS"
+          ],
+          "regex_priority": 242,
+          "plugins": [
+            {
+              "name": "request-size-limiting",
+              "config": {
+                "allowed_payload_size": 2,
+                "size_unit": "megabytes",
+                "require_content_length": false
+              }
+            }
+          ],
+          "protocols": [
+            "http",
+            "https"
+          ],
+          "strip_path": false
+        },
+        {
+          "name": "gre-management-denied",
+          "paths": [
+            "~/api/v1/production-guides/management(?:/|$)"
+          ],
+          "regex_priority": 240,
+          "plugins": [
+            {
+              "name": "request-termination",
+              "config": {
+                "status_code": 404,
+                "content_type": "application/json",
+                "body": "{\"code\":\"GRE_MANAGEMENT_ROUTE_DENIED\"}"
+              }
+            }
+          ],
+          "protocols": [
+            "http",
+            "https"
+          ],
+          "strip_path": false,
+          "methods": [
+            "GET",
+            "POST",
+            "PATCH",
+            "PUT",
+            "DELETE",
+            "OPTIONS",
+            "HEAD",
+            "TRACE",
+            "CONNECT"
+          ]
+        },
+        {
+          "name": "gre-management-denied-fallback",
+          "paths": [
+            "~/api/v1/production-guides/management(?:/|$)"
+          ],
+          "regex_priority": 239,
+          "plugins": [
+            {
+              "name": "request-termination",
+              "config": {
+                "status_code": 404,
+                "content_type": "application/json",
+                "body": "{\"code\":\"GRE_MANAGEMENT_ROUTE_DENIED\"}"
+              }
+            }
+          ],
+          "protocols": [
+            "http",
+            "https"
+          ],
+          "strip_path": false
+        },
+        {
           "name": "core-billing",
           "paths": [
             "~/api/v1/(?:documents|stations)(?:/|$)",
