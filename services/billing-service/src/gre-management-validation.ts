@@ -144,7 +144,8 @@ export function managementDraftValues(raw:Record<string,unknown>):GreDraftValues
   const h=body.hydrocarbon;
   if(h) {
     const purchase=profile==='GRE09_HYDROCARBON_PRIVATE02_V1'||h.schemaVersion==='factuez.gre-hydrocarbon.v2'||h.items!==undefined;
-    if(purchase&&(h.schemaVersion==='factuez.gre-hydrocarbon.v1'||['family','scopCode','handoverDate','carrierRegistration'].some(k=>Object.hasOwn(h,k)))) invalidGreManagement('body.hydrocarbon');
+    if(purchase&&(h.schemaVersion==='factuez.gre-hydrocarbon.v1'||Object.hasOwn(h,'family')||Object.hasOwn(h,'scopCode')
+      ||h.handoverDate!=null||h.carrierRegistration!=null)) invalidGreManagement('body.hydrocarbon');
     if(profile&&purchase!==(profile==='GRE09_HYDROCARBON_PRIVATE02_V1')) invalidGreManagement('body.hydrocarbon');
   }
   if(profile) {

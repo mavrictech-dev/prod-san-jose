@@ -11,6 +11,7 @@ import {getGreCommand,managementIdempotencyConflict,managementLockOperation} fro
 import type { ProductionGuidesIssued as Issued, ProductionGuidesGrant as Grant, ProductionGuidesSnapshot as Snapshot, ProductionGuidesSigner, ProductionGuidesVerifier, ProductionGuidesReadPort, ProductionGuidesStatusEvent, ProductionGuidesArtifactKind } from '@factuez/contracts/production-guides';
 const PRODUCTION_GUIDES_ISSUED = 'billing.production-guides.issued.v1' as const;
 import { hydrocarbonItemFamily, productionGuidesHash as hash, productionGuidesExact as exact, productionGuidesUuid as uuid, validateProductionGuidesSnapshot, validateProductionGuidesResult, PRODUCTION_GUIDES_XSD_SHA256 } from '@factuez/sunat-core/dist/production-guides';
+import {hydrocarbonRouteHash} from '@factuez/sunat-core/dist/production-guides-hydrocarbon';
 export interface ProductionGuidesRaw { $queryRawUnsafe<T=unknown>(sql:string,...args:any[]):Promise<T>; $executeRawUnsafe(sql:string,...args:any[]):Promise<number> }
 export interface ProductionGuidesBillingDb extends ProductionGuidesRaw { $transaction<T>(work:(tx:ProductionGuidesRaw)=>Promise<T>,options?:any):Promise<T> }
 export type ProductionGuidesActor=({userId:string;service?:never;principalId?:never}|{userId?:never;service:ServiceActor;principalId:string})&{scope:AccessScope};
@@ -107,7 +108,11 @@ export class ProductionGuidesOwner {
   if(!series.length)blockers.push('Configure una serie T para 09 o V para 31');
   if(!series.some(s=>s.grant?.enabled&&Date.parse(s.grant.expiresAt)>Date.parse(this.clock())))blockers.push('Concesión vigente por actor/serie/perfil pendiente');
   const declarations=await this.declarationReview(n.companyId,fiscal?.catalogue??null);
-  return {implemented:true,installed:!!this.options,enabled:this.options?.enabled()===true,ready:blockers.length===0,blockers,companyId:n.companyId,issuerRuc:n.ruc,branchId:n.branchId,pointId,pointRevision:n.masterRevision,establishmentCode:n.establishmentCode,environment:'PRODUCTION',greServiceEnvironment:'PRODUCTION',salesEnvironment:n.environment,profiles:['GRE09_PRIVATE04_V1','GRE09_PUBLIC01_V1','GRE31_PUBLIC_SINGLE09_V1','GRE09_HYDROCARBON_PRIVATE04_V1','GRE09_HYDROCARBON_PUBLIC01_V1','GRE09_HYDROCARBON_PRIVATE02_V1'],series,fiscal,declarations,b2b:{installed:!!this.options?.authority,contract:'SERVICE PRODUCTION con alcance y concesión vigente por aplicación, revisión, serie y perfil'}};
+  const catalogue=fiscal?.catalogue;
+  const fiscalView=Array.isArray(catalogue?.routes)?{...fiscal,catalogue:{...catalogue,routes:catalogue.routes.map(
+    (route:Parameters<typeof hydrocarbonRouteHash>[0])=>({...route,routeSha256:hydrocarbonRouteHash(route)}),
+  )}}:fiscal;
+  return {implemented:true,installed:!!this.options,enabled:this.options?.enabled()===true,ready:blockers.length===0,blockers,companyId:n.companyId,issuerRuc:n.ruc,branchId:n.branchId,pointId,pointRevision:n.masterRevision,establishmentCode:n.establishmentCode,environment:'PRODUCTION',greServiceEnvironment:'PRODUCTION',salesEnvironment:n.environment,profiles:['GRE09_PRIVATE04_V1','GRE09_PUBLIC01_V1','GRE31_PUBLIC_SINGLE09_V1','GRE09_HYDROCARBON_PRIVATE04_V1','GRE09_HYDROCARBON_PUBLIC01_V1','GRE09_HYDROCARBON_PRIVATE02_V1'],series,fiscal:fiscalView,declarations,b2b:{installed:!!this.options?.authority,contract:'SERVICE PRODUCTION con alcance y concesión vigente por aplicación, revisión, serie y perfil'}};
  }
  private async declarationReview(companyId:number,catalogue:Parameters<typeof reviewGuideDeclarations>[1]){
   const ready=(await this.db.$queryRawUnsafe<any[]>(`SELECT to_regclass('"GuideOperationalSettings"') IS NOT NULL AS ready`))[0]?.ready;

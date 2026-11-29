@@ -303,10 +303,13 @@ export class GreManagementDrafts {
     if(!draft.profile) warn('profile','Seleccione un perfil GRE.');
     if(!series?.active||series.environment!=='PRODUCTION') warn('seriesCounterId','Seleccione una serie de producción activa.');
     if(!context.companyActive||!context.branchActive||!context.pointActive||!context.establishmentCode) warn('pointId','Revise el emisor, la sede y el punto habilitados.');
-    const body=draft.body;
+    const savedBody=draft.body;
     const carrier=draft.profile==='GRE31_PUBLIC_SINGLE09_V1';
     const fuel=draft.profile?.startsWith('GRE09_HYDROCARBON_');
     const purchase=draft.profile==='GRE09_HYDROCARBON_PRIVATE02_V1';
+    // Earlier drafts could store v2 while omitting these two canonical nulls.
+    const body=purchase&&savedBody.hydrocarbon?.schemaVersion==='factuez.gre-hydrocarbon.v2'
+      ?{...savedBody,hydrocarbon:{handoverDate:null,carrierRegistration:null,...savedBody.hydrocarbon}}:savedBody;
     const publicProfile=draft.profile==='GRE09_PUBLIC01_V1'||draft.profile==='GRE09_HYDROCARBON_PUBLIC01_V1';
     if(!body.issueDate) warn('body.issueDate','Declare la fecha de emisión.');
     if(!body.transferDate) warn('body.transferDate','Declare la fecha del traslado.');
@@ -386,7 +389,7 @@ export class GreManagementDrafts {
       if(!draft.seriesCounterId||!draft.profile||review.reviewSha256!==reviewSha256) {
         throw managementConflict('GRE_MANAGEMENT_REVIEW_CHANGED','Revise el borrador actualizado antes de confirmar.');
       }
-      const input:FrozenFiscalInput={seriesCounterId:draft.seriesCounterId,profile:draft.profile,body:draft.body};
+      const input:FrozenFiscalInput={seriesCounterId:draft.seriesCounterId,profile:draft.profile,body:review.body};
       await insertGreCommand(tx,{context,actorId:actor.sub,operationId:op,action:'CONFIRM',targetId:id,
         requestSha256:commandSha256,result:{draftId:id,revision:draft.revision+1,state:'FROZEN',attemptId:op}});
       const attempt=(await tx.$queryRawUnsafe<AttemptRow[]>(

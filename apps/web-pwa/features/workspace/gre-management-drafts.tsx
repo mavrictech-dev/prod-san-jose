@@ -259,7 +259,7 @@ function DraftEditor({point,detail,capability,refresh,onSaved,onIssued}:{
       <p>Revise las fechas, la serie, los bienes y el SCOP antes de confirmar.</p>
       <Button variant="outline" size="sm" onClick={()=>onIssued(draft.sourceDocumentId!)}>Consultar guía original</Button>
     </div>}
-    <GreDraftForm values={values} onChange={edit} capability={capability} point={point} disabled={busy||!editable}
+    <GreDraftForm values={values} onChange={edit} capability={capability} point={point} disabled={busy||!editable} isNew={!draft}
       sourceType={draft?.sourceKind&&draft.sourceKind!=='NEW'&&draft.profile?(draft.profile==='GRE31_PUBLIC_SINGLE09_V1'?'31':'09'):undefined}/>
     {error&&<div role="alert" className="text-sm text-destructive">{error}</div>}
     {notice&&<p role="status" className="text-sm">{notice}</p>}
@@ -295,8 +295,12 @@ function DraftEditor({point,detail,capability,refresh,onSaved,onIssued}:{
         <p className="text-sm">{review.issuer.legalName} · RUC {review.issuer.ruc} · Serie {review.series} · {review.profile?profiles[review.profile]:''}</p>
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt>Emisión</dt><dd>{review.body.issueDate}</dd></div><div><dt>Inicio del traslado</dt><dd>{review.body.transferDate}</dd></div>
-          <div><dt>Partida</dt><dd>{review.body.origin?.address}</dd></div><div><dt>Llegada</dt><dd>{review.body.destination?.address}</dd></div>
+          <div><dt>Partida</dt><dd>{review.body.origin?.address}{review.body.origin?.establishmentCode&&' · Est. '+review.body.origin.establishmentCode}</dd></div>
+          <div><dt>Llegada</dt><dd>{review.body.destination?.address}{review.body.destination?.establishmentCode&&' · Est. '+review.body.destination.establishmentCode}</dd></div>
           <div><dt>Destinatario</dt><dd>{review.body.recipient?.legalName}</dd></div><div><dt>Peso bruto</dt><dd>{review.body.grossWeight} {review.body.weightUnit}</dd></div>
+          {review.body.supplier&&<div><dt>Proveedor</dt><dd>{review.body.supplier.legalName} · {review.body.supplier.ruc}</dd></div>}
+          {review.body.transport?.vehicle&&<div><dt>Vehículo</dt><dd>{review.body.transport.vehicle.plate}</dd></div>}
+          {review.body.transport?.driver&&<div><dt>Conductor</dt><dd>{review.body.transport.driver.firstName} {review.body.transport.driver.lastName}</dd></div>}
         </dl>
         <ul className="space-y-1 text-sm">{review.body.items?.map((item,n)=><li key={n}>{item.description} · {item.quantity} {item.unitCode}</li>)}</ul>
         {review.body.hydrocarbon?.items?.length?<ul className="text-sm">{review.body.hydrocarbon.items.map((item,n)=><li key={n}>{item.code} · SCOP {item.scopCode}</li>)}</ul>
