@@ -25,6 +25,10 @@ export type Guide09PreparationInput={schemaVersion:'factuez.guide09-preparation-
 const FLAGS={candidateOnly:true as const,fiscalExecutionEnabled:false as const,transmissionAuthorized:false as const,authorizedForTransfer:false as const,numberReserved:false as const,
   signatureVerified:false as const,officialRulesValidated:false as const,referenceVerification:'NOT_VERIFIED' as const};
 export type Guide09PreparationPlan=Guide09PreparationInput&typeof FLAGS&{profile:typeof GUIDE09_PREPARATION_PROFILE;planSha256:string};
+export type Guide09ProductionPrivate04Body=Omit<Guide09PreparationBody,'transport'>&{
+  transport:Omit<Guide09PreparationBody['transport'],'vehicle'>&{vehicle:{plate:string;registration?:string}};
+};
+type Guide09ProductionPrivate04Plan=Omit<Guide09PreparationPlan,'body'>&{body:Guide09ProductionPrivate04Body};
 export class GuidePreparationError extends Error{constructor(readonly code:string){super(code);}}
 const bad=(code:string):never=>{throw new GuidePreparationError(code);};
 function object(v:unknown,keys:string[]):asserts v is Record<string,any>{
@@ -38,9 +42,11 @@ function party(v:unknown):asserts v is Party{object(v,['ruc','legalName']);fisca
 function location(v:unknown):asserts v is Location{object(v,['ubigeo','address','establishmentCode']);pattern(v.ubigeo,/^[0-9]{6}$/);pattern(v.establishmentCode,/^[0-9]{4}$/);text(v.address,300);}
 /** Caller supplies the issuer from its owner, never from an HTTP body's claim.
  * This pure function only checks consistency; it cannot authenticate that owner. */
-export function prepareGuide09(input:unknown):Guide09PreparationPlan{
+export function prepareGuide09(input:unknown):Guide09PreparationPlan;
+export function prepareGuide09(input:unknown,options:{allowMissingVehicleRegistration:true}):Guide09ProductionPrivate04Plan;
+export function prepareGuide09(input:unknown,options?:{allowMissingVehicleRegistration:true}):Guide09ProductionPrivate04Plan{
   try{
-    const v=boundedSupplementJson(input) as Guide09PreparationInput;
+    const v=boundedSupplementJson(input) as Omit<Guide09PreparationInput,'body'>&{body:Guide09ProductionPrivate04Body};
     object(v,['schemaVersion','draftId','draftRevision','draftBodySha256','issuer','body']);
     if(v.schemaVersion!=='factuez.guide09-preparation-input.v1')bad('INVALID_GUIDE_PREPARATION');
     pattern(v.draftId,/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
@@ -55,7 +61,9 @@ export function prepareGuide09(input:unknown):Guide09PreparationPlan{
     if(b.origin.establishmentCode===b.destination.establishmentCode||b.origin.ubigeo===b.destination.ubigeo&&b.origin.address===b.destination.address)bad('GUIDE_PREPARATION_SAME_ESTABLISHMENT');
     fiscalDecimal(b.grossWeight,3,true,'grossWeight');if(!['KGM','TNE'].includes(b.weightUnit))bad('INVALID_GUIDE_PREPARATION');
     const t=b.transport;object(t,['mode','vehicle','driver']);if(t.mode!=='02')bad('GUIDE_PREPARATION_PROFILE_NOT_ENABLED');
-    object(t.vehicle,['plate','registration']);pattern(t.vehicle.plate,/^[A-Z0-9]{6,8}$/);pattern(t.vehicle.registration,/^[A-Z0-9]{1,15}$/);
+    const hasRegistration=!options?.allowMissingVehicleRegistration||Object.hasOwn(t.vehicle??{},'registration');
+    object(t.vehicle,hasRegistration?['plate','registration']:['plate']);pattern(t.vehicle.plate,/^[A-Z0-9]{6,8}$/);
+    if(hasRegistration)pattern(t.vehicle.registration,/^[A-Z0-9]{1,15}$/);
     object(t.driver,['identityType','identityNumber','firstName','lastName','license']);
     if(!['1','4'].includes(t.driver.identityType))bad('INVALID_GUIDE_PREPARATION');
     pattern(t.driver.identityNumber,t.driver.identityType==='1'?/^[0-9]{8}$/:/^[A-Z0-9]{1,12}$/);

@@ -8,7 +8,9 @@ const {main}=require('./gre-fuel-attestation-bootstrap.e2e.cjs');
 
 assert.deepEqual(process.argv.slice(2),['--isolated-synthetic-only']);
 const root=path.resolve(__dirname,'..');
-const output=fs.mkdtempSync(path.join(root,'output/gre-management-v1-20261128/reservation-api-'));
+const evidence=path.join(root,'output/gre-tuc-condicional');
+fs.mkdirSync(evidence,{recursive:true});
+const output=fs.mkdtempSync(path.join(evidence,'reservation-api-'));
 const prefix='/api/v1/production-guides/management';
 main({enabled:true,output,work:async({http,billingDb,sunatDb,identityDb,result,id,ruc,publicPorts,token,seedCredentials,restartBilling})=>{
   result.stage='management-reservation-configure';
@@ -21,7 +23,7 @@ main({enabled:true,output,work:async({http,billingDb,sunatDb,identityDb,result,i
   const goods={code:'SYNTHETIC-BOX',description:'CAJA SINTETICA',unitCode:'GLL'};
   await billingDb.query('INSERT INTO "FuelProduct" (id,sku,description,category,"categoryId","unitCode","taxAffectationCode","greGoodsFamily","updatedAt") VALUES ($1,$2,$3,\'SYNTHETIC FUEL\',$4,$5,\'10\',\'NON_REGULATED\',now())',[id(715),goods.code,goods.description,id(4),goods.unitCode]);
   const origin={ubigeo:'150101',address:'ORIGEN SINTETICO',establishmentCode:'0001'},destination={ubigeo:'150102',address:'DESTINO SINTETICO',establishmentCode:'0002'};
-  const vehicle={plate:'ABC123',registration:'REG000001'},driver={identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'};
+  const vehicle={plate:'ABC123'},driver={identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'};
   const issuer={ruc,legalName:(await billingDb.query('SELECT "legalName" FROM "CompanySettings" WHERE id=1')).rows[0].legalName};
   const approved=await http('sunat','/api/v1/setup/sunat/1/PRODUCTION/guides/catalogue','POST',{
     expectedRevision:0,sourceUrl:'https://cpe.sunat.gob.pe/synthetic-rules',sourceSha256:'a'.repeat(64),reviewConfirmed:true,goodsCodes:[goods.code],

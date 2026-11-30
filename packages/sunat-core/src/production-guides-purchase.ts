@@ -28,7 +28,9 @@ export function validatePurchaseGuide09Body(body:unknown,issuer:{ruc:string;lega
  validatePurchaseGuide09Route(b);
  fiscalDecimal(b.grossWeight,3,true,'grossWeight');if(!['KGM','TNE'].includes(b.weightUnit))throw Error('Declare peso bruto en KGM o TNE sin conversiones implícitas');
  const t=b.transport;exact(t,['mode','vehicle','driver']);if(t.mode!=='02')throw Error('Compra sólo admite transporte privado 02');
- exact(t.vehicle,['plate','registration']);pattern(t.vehicle.plate,/^[A-Z0-9]{6,8}$/);pattern(t.vehicle.registration,/^[A-Z0-9]{1,15}$/);
+ const hasRegistration=Object.hasOwn(t.vehicle??{},'registration');
+ exact(t.vehicle,hasRegistration?['plate','registration']:['plate']);pattern(t.vehicle.plate,/^[A-Z0-9]{6,8}$/);
+ if(hasRegistration)pattern(t.vehicle.registration,/^[A-Z0-9]{1,15}$/);
  const d=t.driver;exact(d,['identityType','identityNumber','firstName','lastName','license']);if(!['1','4'].includes(d.identityType))throw Error('Identidad de conductor inválida');pattern(d.identityNumber,d.identityType==='1'?/^[0-9]{8}$/:/^[A-Z0-9]{1,12}$/);text(d.firstName,100);text(d.lastName,100);pattern(d.license,/^[A-Z0-9]{1,10}$/);
  if(!Array.isArray(b.items)||!b.items.length||b.items.length>100)throw Error('Seleccione hasta 100 productos');
  const seen=new Set<string>();for(const i of b.items){exact(i,['code','description','quantity','unitCode']);text(i.code,40);text(i.description,250);fiscalDecimal(i.quantity,6,true,'quantity');if(!['GLL','LTR'].includes(i.unitCode))throw Error('Compra sólo admite GLL o LTR expresamente revisadas; BJ no se convierte a galones');if(seen.has(i.code))throw Error('Producto duplicado');seen.add(i.code);}

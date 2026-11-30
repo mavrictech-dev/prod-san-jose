@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {
-  GRE_MANAGEMENT_VERSION, GRE_PURCHASE_VEHICLE_TUC_ERROR, allowsResource, isGrePurchaseVehicleTuc,
+  GRE_MANAGEMENT_VERSION, GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR, allowsResource, isGrePrivateVehicleRegistration,
   type GreDraft, type GreDraftState, type GreDraftReview, type GreDraftValues, type GreDraftDetail, type GreFenceResult,
   type GreDraftAttempt, type GreManagementAction, type GreManagementPage, type GreManagementReceipt,
   type GreReservationReceipt,
 } from '@factuez/contracts';
-import {productionGuidesHash as hash,validateProductionGuidesSnapshot} from '@factuez/sunat-core/dist/production-guides';
+import {isPrivateGuideProfile,productionGuidesHash as hash,validateProductionGuidesSnapshot} from '@factuez/sunat-core/dist/production-guides';
 import {ProductionGuidesOwner,type ProductionGuidesBillingDb,type ProductionGuidesRaw} from './production-guides-owner';
 import {
   assertCommandMatches, assertUnreservedOperation, getGreCommand, insertGreCommand, managementActor, managementCompany,
@@ -295,7 +295,7 @@ export class GreManagementDrafts {
     return {origin,grantSha256:grant?hash(grant.payload):null};
   }
 
-  private makeReview(draft:DraftRow,context:ManagementContext,series:ManagementSeries|null,pin:unknown):GreDraftReview {
+  private makeReview(draft:DraftRow,context:ManagementContext,series:ManagementSeries|null,pin:unknown,alreadyFrozen=false):GreDraftReview {
     const issuer={ruc:context.issuerRuc,legalName:context.legalName};
     const fieldErrors:Record<string,string>={};
     const warn=(field:string,message:string)=>{fieldErrors[field]=message;};
@@ -325,7 +325,10 @@ export class GreManagementDrafts {
     if(carrier&&!body.reference09?.documentId) warn('body.reference09','Cargue de nuevo la GRE 09 autorizada.');
     if(publicProfile&&(!body.carrier?.ruc||!body.carrier.legalName||!body.mtcRegistration)) warn('body.carrier','Complete el transportista y su registro.');
     if(draft.profile&&!publicProfile&&(!body.transport?.vehicle?.plate||!body.transport.driver?.identityNumber)) warn('body.transport','Complete el vehículo y el conductor.');
-    if(purchase&&!isGrePurchaseVehicleTuc(body.transport?.vehicle?.registration)) warn('body.transport.vehicle.registration',GRE_PURCHASE_VEHICLE_TUC_ERROR);
+    const registration=body.transport?.vehicle?.registration;
+    if(!alreadyFrozen&&draft.profile&&isPrivateGuideProfile(draft.profile)&&registration!==undefined&&!isGrePrivateVehicleRegistration(registration)) {
+      warn('body.transport.vehicle.registration',GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR+' Revise el documento en Administración GRE > Vehículos y vuelva a seleccionar el vehículo tras publicar el catálogo corregido.');
+    }
     if(fuel&&!body.hydrocarbon) warn('body.hydrocarbon','Revise los registros y la información de combustible y SCOP.');
     if(Object.keys(fieldErrors).length===0&&draft.profile&&series&&context.establishmentCode) {
       try {
@@ -424,7 +427,8 @@ export class GreManagementDrafts {
         ||counterId!==draft.seriesCounterId||hash(attempt.frozenInput)!==hash(frozen.frozenInput)) {
         throw managementConflict('GRE_MANAGEMENT_ATTEMPT_CHANGED','El intento necesita conciliación.');
       }
-      const review=this.makeReview({...draft,state:'EDITABLE',revision:attempt.draftRevision},context,series,await this.reviewPin(tx,draft,request,true));
+      // A frozen attempt already passed the admission rule in effect when it was reviewed.
+      const review=this.makeReview({...draft,state:'EDITABLE',revision:attempt.draftRevision},context,series,await this.reviewPin(tx,draft,request,true),true);
       if(review.reviewSha256!==attempt.frozenInput.reviewSha256) throw managementRevisionConflict();
       const issued=await this.owner.issueInTransaction(tx,attempt.frozenInput.input,op,{userId:actor.sub,scope:actor.scope},
         undefined,{draftId:draft.id,generation:attempt.generation});

@@ -83,9 +83,9 @@ async function verify() {
   assert.equal(first.revision,0);
   assert.equal(first.rules.verified,true);
   const route={id:id(3),active:true,name:'RUTA SINTÉTICA',origin:{ubigeo:'150101',address:'DEPÓSITO A'},destination:{ubigeo:'150102',address:'DEPÓSITO B'}};
-  const a={id:id(4),plate:'RHA101',active:true,registration:'REG001'};
+  const a={id:id(4),plate:'RHA101',active:true,registration:'REG0000001'};
   const b={id:id(5),plate:'RHB102',active:true,tuc:'TUC002'};
-  const c={id:id(6),plate:'RHC103',active:true,registration:'REG003'};
+  const c={id:id(6),plate:'RHC103',active:true};
   const expiry=new Date(Date.now()+90*86400000).toISOString();
   const driver={id:id(7),active:true,identityType:'1',identityNumber:'00000001',firstName:'CONDUCTOR',lastName:'SINTÉTICO',license:'A000000001'};
   const legacy={id:id(8),active:true,reviewId:id(9),routeId:route.id,vehicleId:a.id,value:{
@@ -95,7 +95,11 @@ async function verify() {
    vehiclePlate:a.plate,vehicleAuthorization:legacyRh,scopRequired:true,validUntil:expiry,
    sourceUrl:'https://www.osinergmin.gob.pe/synthetic',sourceSha256:'b'.repeat(64),
   }};
-  let doc=await put(200,{...emptyGreAdministration(),vehicles:[a,b,c],drivers:[driver],routes:[route],goodsCodes:[goods.code],approvals:[legacy]},0,true);
+  const preparation={...emptyGreAdministration(),vehicles:[a,b,c],drivers:[driver],routes:[route],goodsCodes:[goods.code],approvals:[legacy]};
+  const invalid=await put(400,{...preparation,vehicles:[{...a,registration:'REG000001'},b,c]},0,true);
+  assert.match(invalid.fieldErrors['vehicles.0.registration'],/10 a 15/);
+  let doc=await put(200,preparation,0,true);
+  assert.deepEqual((await request(200)).draft.vehicles,[a,b,c]);
   const record=await stored(1);
   assert.equal(hash(record.payload),record.payloadSha256);
   assert.equal(record.payload.bindings.approvals[0].sha256,hash({route,vehicle:a}));
@@ -144,7 +148,7 @@ async function verify() {
   doc=await publish(201,doc.revision,0);
   assert.equal(doc.catalogueRevision,1);
   const fiscal=(await catalogue.status('1','Bearer allowed')).catalogue;
-  assert.deepEqual(fiscal.vehicles,[{plate:a.plate,registration:a.registration},{plate:b.plate,tuc:b.tuc},{plate:c.plate,registration:c.registration}]);
+  assert.deepEqual(fiscal.vehicles,[{plate:a.plate,registration:a.registration},{plate:b.plate,tuc:b.tuc},{plate:c.plate}]);
   assert.equal(fiscal.hydrocarbonApprovals[0].vehicleAuthorization,rhA);
   assert.equal(fiscal.hydrocarbonApprovals[0].senderRegistration,senderRh);
   const projected=structuredClone(fiscal);

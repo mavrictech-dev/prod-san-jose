@@ -67,7 +67,7 @@ const work = async ({http, id, ruc, result}) => {
   const first = await read();
   const date = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
   const supplier = {ruc: '20000000028', legalName: 'PROVEEDOR SINTÉTICO'};
-  const vehicle = {id: id(601), active: true, plate: 'TST042', registration: 'REG042'};
+  const vehicle = {id: id(601), active: true, plate: 'TST042', registration: 'REG0000042'};
   const route = {id: id(602), active: true, name: 'RECORRIDO SINTÉTICO A',
     origin: {ubigeo: '150101', address: 'Almacén sintético de partida', establishmentCode: '0001'},
     destination: {ubigeo: '150101', address: 'Almacén sintético de llegada', establishmentCode: '0001'}, supplier};
@@ -255,7 +255,7 @@ const work = async ({http, id, ruc, result}) => {
         for (const suffix of ['transit', 'evidence-url', 'evidence-sha']) await expect(field(suffix)).toHaveValue('');
         await field('review-confirmed').check();
         const previous = await read();
-        const remote = await write(previous, {...previous.draft, vehicles: previous.draft.vehicles.map(v => ({...v, registration: name === 'mobile' ? 'REG044' : 'REG043'}))});
+        const remote = await write(previous, {...previous.draft, vehicles: previous.draft.vehicles.map(v => ({...v, registration: name === 'mobile' ? 'REG0000044' : 'REG0000043'}))});
         assert.equal(remote.status, 200);
         await submit.click();
         await expect(alert).toContainText('Otra persona cambió la preparación');

@@ -5,7 +5,7 @@ import type {HydrocarbonFamily,HydrocarbonApproval} from '../packages/contracts/
 export function fuelSnapshot(family:HydrocarbonFamily='DIESEL',priv=true){
  const s=priv?snapshot09():snapshotPublic09(),b=s.body as any;
  s.profile=priv?'GRE09_HYDROCARBON_PRIVATE04_V1':'GRE09_HYDROCARBON_PUBLIC01_V1';
- if(priv)b.transport.vehicle.registration='REG000001';
+ if(priv)b.transport.vehicle.registration='REG0000001';
  b.regulatedGoods=true;b.items=[{code:'FUEL-1',description:family,quantity:'10',unitCode:family==='GLP'?'KGM':'GLL'}];
  b.hydrocarbon={schemaVersion:'factuez.gre-hydrocarbon.v1',family,handoverDate:priv?null:b.transferDate,scopCode:'12345678901',senderRegistration:'RH-SYNTHETIC',carrierRegistration:priv?null:'RH-CARRIER',vehicleAuthorization:priv?'RH-VEHICLE':null};return s;
 }

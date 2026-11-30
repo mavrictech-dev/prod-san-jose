@@ -50,7 +50,7 @@ main({enabled:false,output,work:async({http,billingDb,sunatDb,identityDb,private
     issuer,series:'T745',number:'1',grantVersion:1,createdAt:issueDate,environment:'PRODUCTION',body:{
       issueDate,transferDate:new Date(Date.parse(issueDate)-18000000).toISOString().slice(0,10),reasonCode:'04',sender:issuer,recipient:issuer,
       origin:{ubigeo:'150101',address:'ORIGEN HISTORICO SINTETICO',establishmentCode:'0001'},destination:{ubigeo:'150102',address:'DESTINO HISTORICO SINTETICO',establishmentCode:'0002'},
-      transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG000001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
+      transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG0000001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
       grossWeight:'12',weightUnit:'KGM',items:[{code:'SYNTHETIC-BOX',description:'CAJA SINTETICA',quantity:'1',unitCode:'NIU'}],references:[],regulatedGoods:false,
     },
   };

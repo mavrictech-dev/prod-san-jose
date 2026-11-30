@@ -1,7 +1,7 @@
 'use client';
 
 import {useRef,useState} from 'react';
-import type {GreDraftBody,GreDraftValues,HydrocarbonApproval,ProductionGuidesProfile} from '@factuez/contracts';
+import {GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR,isGrePrivateVehicleRegistration,type GreDraftBody,type GreDraftValues,type HydrocarbonApproval,type ProductionGuidesProfile} from '@factuez/contracts';
 import {Button} from '@factuez/ui/components/button';
 import {useWorkspace} from './provider';
 import {Field,Choose,PartyFields,toLocal,isoLocal} from './gre-draft-fields';
@@ -101,10 +101,12 @@ export function GreDraftForm({values,onChange,capability:current,point,disabled,
   }
   const savedRoute=body.origin&&body.destination?approved?.routes.findIndex(r=>routeEquals({origin:body.origin!,destination:body.destination!},
     {origin:locationForProfile(r.origin,isPublic),destination:locationForProfile(r.destination,isPublic)}))??-1:-1;
-  const vehicles=approved?.vehicles.filter(v=>carrier?!!v.tuc:!!v.registration)??[];
+  const vehicles=approved?.vehicles.filter(v=>carrier?!!v.tuc:v.tuc===undefined)??[];
   const drivers=approved?.drivers??[];
   const driver=body.transport?.driver;
   const savedVehicle=vehicles.findIndex(v=>v.plate===body.transport?.vehicle?.plate&&(carrier?v.tuc===body.transport?.vehicle?.tuc:v.registration===body.transport?.vehicle?.registration));
+  const registration=body.transport?.vehicle?.registration;
+  const invalidRegistration=!carrier&&registration!==undefined&&!isGrePrivateVehicleRegistration(registration);
   const savedDriver=drivers.findIndex(d=>d.identityNumber===driver?.identityNumber&&d.license===driver?.license);
   const items=body.items??[];
   const applyFuel=(index:string)=>{
@@ -190,9 +192,9 @@ export function GreDraftForm({values,onChange,capability:current,point,disabled,
     {profile&&!isPublic&&<>
       <Choose label="Vehículo del catálogo" value={savedVehicle<0?'':String(savedVehicle)} onChange={i=>{
         const v=i===''?null:vehicles[Number(i)];
-        if(v) update({transport:{...body.transport,vehicle:{plate:v.plate,...(carrier?{tuc:v.tuc}:{registration:v.registration})}}});
-      }} options={[emptyChoice,...vehicles.map((v,i)=>({value:String(i),label:v.plate+' · '+(carrier?v.tuc:v.registration)}))]}
-      hint={savedVehicle<0&&body.transport?.vehicle?.plate?'Guardado: '+body.transport.vehicle.plate:undefined}/>
+        if(v) update({transport:{...body.transport,vehicle:{plate:v.plate,...(carrier?{tuc:v.tuc}:v.registration!==undefined?{registration:v.registration}:{})}}});
+      }} options={[emptyChoice,...vehicles.map((v,i)=>({value:String(i),label:[v.plate,carrier?v.tuc:v.registration].filter(Boolean).join(' · ')}))]}
+      hint={invalidRegistration?GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR:savedVehicle<0&&body.transport?.vehicle?.plate?'Guardado: '+body.transport.vehicle.plate:undefined}/>
       <Choose label="Conductor del catálogo" value={savedDriver<0?'':String(savedDriver)} onChange={i=>{
         const driver=i===''?null:drivers[Number(i)];
         if(driver) update({transport:{...body.transport,driver}});

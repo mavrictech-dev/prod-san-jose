@@ -12,6 +12,9 @@ import { ProductionGuidesSunatRuntime } from '../services/sunat-service/src/prod
 import { signLocalGuideXml } from '../services/sunat-service/src/infrastructure/crypto/guide-artifact-crypto';
 import { createGuideSidecarPki,guideSidecarCdrXml,guideSidecarPackCdr } from './helpers/guide-sidecar-ephemeral-pki.fixture';
 import { renderProductionGuidesPdf } from '../services/sunat-service/src/production-guides-pdf';
+import { GreManagementDrafts } from '../services/billing-service/src/gre-management-drafts';
+import type { GreManagementRequest } from '../services/billing-service/src/gre-management-store';
+import { purchaseSnapshot } from './production-guides-purchase.fixture';
 const local=createRequire(import.meta.url),{withCorrectionDatabase}=local('./helpers/correction-reservation-db.cjs');
 /** Every row below belongs to a new network-none/tmpfs PostgreSQL container owned by the existing helper. */
 describe('native production GRE transaction and dispatch on NEW synthetic PostgreSQL',()=>{
@@ -33,17 +36,22 @@ describe('native production GRE transaction and dispatch on NEW synthetic Postgr
    const owner=new ProductionGuidesOwner(client,{enabled:()=>enabled,signer:keys.ownerSigner,ownerVerifier:keys.verifier,statusVerifier:keys.verifier,actorCurrent:async()=>({scope:actor.scope,active,canIssue:true}),sunat:{grantEvidence,admit:(s,g)=>service.admit(s,g),status:e=>service.status(e),artifact:(e,k)=>service.artifact(e,k),pdf:e=>service.pdf(e)},now:()=>now});
    const serviceOptions:NonNullable<ConstructorParameters<typeof ProductionGuidesService>[1]>={enabled:()=>enabled,owner:{current:e=>owner.current(e),reference09:async()=>{throw Error('UNUSED_REFERENCE');}},referenceOwner:s=>owner.referenceOwner(s),ownerVerifier:keys.verifier,crypto,transport,cdr:{verify:async bytes=>!failCdr&&pki.cdrVerifier.verify(bytes)},pdf:renderProductionGuidesPdf,now:()=>now};service=new ProductionGuidesService(store,serviceOptions);
    const created=await owner.createSeries({pointId:seed.scope.pointId,series:'V992',expectedPointRevision:1},actor);expect(created).toMatchObject({documentType:'DESPATCH_ADVICE',guideType:'31',series:'V992',nextNumber:'1'});expect((await owner.series(seed.scope.pointId,actor)).series.map(v=>v.series)).toEqual(['T991','V992']);
-   const request={seriesCounterId:seed.scope.seriesCounterId,profile:seed.profile,body:b};
+   const bodyWithoutMtc={...b,transport:{...b.transport,vehicle:{plate:b.transport.vehicle.plate}}};
+   const request={seriesCounterId:seed.scope.seriesCounterId,profile:seed.profile,body:bodyWithoutMtc};
    await expect(owner.issue(request,uuid(100),actor)).rejects.toThrow('Concesión');
    await expect(owner.configure(seed.scope.seriesCounterId,{expectedVersion:0,grant:evidence},actor)).rejects.toThrow();expect(grantEvidence).not.toHaveBeenCalled();
    const grantInput={expectedVersion:0,actorId:actor.userId,enabled:true,profiles:[seed.profile],expectedCredentialRevision:1,expiresAt:'2026-10-24T16:00:00.000Z'};
    const granted=await owner.configure(seed.scope.seriesCounterId,grantInput,actor);expect(granted.certificateFingerprint).toBe(pki.issuer.fingerprint);expect(grantEvidence).toHaveBeenCalledTimes(1);
    await expect(owner.configure(seed.scope.seriesCounterId,grantInput,actor)).rejects.toThrow('Concesión cambió');
+   const legacyBody={...b,transport:{...b.transport,vehicle:{...b.transport.vehicle,registration:'REG000001'}}};
+   await expect(owner.issue({...request,body:legacyBody},uuid(901),actor)).rejects.toThrow('10 a 15');
+   expect(ready).not.toHaveBeenCalled();
    admissionFails=true;await expect(owner.issue(request,uuid(100),actor)).rejects.toThrow('SYNTHETIC_ADMISSION_FAILURE');
    expect((await pool.query('SELECT count(*)::int AS n FROM "ProductionGuidesReservation"')).rows[0].n).toBe(0);expect((await pool.query(`SELECT "nextNumber" FROM "SeriesCounter" WHERE "series"='T991'`)).rows[0].nextNumber).toBe('1');admissionFails=false;
    const many=await Promise.all(Array.from({length:10},()=>owner.issue(request,uuid(100),actor)));expect(new Set(many.map(v=>v.documentId)).size).toBe(1);expect(many.filter(v=>!v.deduplicated)).toHaveLength(1);expect((await pool.query(`SELECT "nextNumber" FROM "SeriesCounter" WHERE "series"='T991'`)).rows[0].nextNumber).toBe('2');
    await expect(owner.issue({...request,body:{...b,grossWeight:'2'}},uuid(100),actor)).rejects.toThrow('Idempotencia');
    const issued=await owner.event(many[0].documentId,actor);lastSnapshot=issued.snapshot;
+   expect(lastSnapshot.body.transport.vehicle).toEqual({plate:b.transport.vehicle.plate});
    await expect(owner.event(issued.snapshot.documentId,{...actor,scope:{kind:'ASSIGNED',branchIds:[],emissionPointIds:[],series:[]}})).rejects.toThrow('alcance');
    await expect(service.ingest({...issued,snapshot:{...issued.snapshot,number:'9'}})).rejects.toThrow('Firma');
    const billingRuntime=new ProductionGuidesBillingRuntime(client,owner,service,()=>true);expect(await billingRuntime.flush()).toBe(1);expect(await billingRuntime.flush()).toBe(0);
@@ -53,6 +61,7 @@ describe('native production GRE transaction and dispatch on NEW synthetic Postgr
    const outputs=await Promise.all(Array.from({length:4},()=>service.process(issued.snapshot.documentId)));expect(submit).toHaveBeenCalledTimes(1);expect(sign).toHaveBeenCalledTimes(1);
    const result=await owner.status(issued.snapshot.documentId,actor);expect(result).toMatchObject({state:'ACCEPTED',source:'LOCAL_SYNTHETIC',officialCdrVerified:false,authorizedForTransfer:false,responseCode:'0',description:'FICTITIOUS LOCAL RECEIPT',notes:[]});expect(result.qrUrl).toBeUndefined();expect((await owner.artifact(issued.snapshot.documentId,'cdr-zip',actor)).bytes).toEqual(lastCdr!);
    const artifact=await owner.artifact(issued.snapshot.documentId,'signed-xml',actor);expect(bytesHash(artifact.bytes)).toBe(result.xmlSha256);
+   expect(artifact.bytes.toString()).not.toContain('ApplicableTransportMeans');
    const signBefore=sign.mock.calls.length;const pdf=await owner.pdf(issued.snapshot.documentId,actor);expect(pdf.subarray(0,5).toString()).toBe('%PDF-');await service.status(issued);await owner.artifact(issued.snapshot.documentId,'cdr-zip',actor);expect(sign).toHaveBeenCalledTimes(signBefore);
    await expect(pool.query('UPDATE "ProductionGuidesArtifact" SET "bytes"=$1 WHERE "documentId"=$2',[Buffer.from('TAMPER'),issued.snapshot.documentId])).rejects.toThrow('append-only');
    await expect(pool.query('UPDATE "ProductionGuidesGrant" SET "payload"=$1',[JSON.stringify({enabled:false})])).rejects.toThrow('append-only');
@@ -86,6 +95,47 @@ describe('native production GRE transaction and dispatch on NEW synthetic Postgr
    await officialStore.relay(e=>owner.applyStatus(e));expect((await owner.status(fourth.documentId,actor)).functionalError).toEqual(failed.functionalError);
    await owner.pdf(fourth.documentId,actor);expect(pdfRender.mock.calls.at(-1)![1].functionalError).toEqual(failed.functionalError);
    await expect(service.artifact(failedEvent,'cdr-zip')).rejects.toThrow('GRE_ORIGINAL_UNAVAILABLE_OR_CHANGED');noCdr=false;
+   await pool.query(readFileSync(fileURLToPath(new URL('../services/billing-service/prisma/updates/20261128_gre_management_v1.sql',import.meta.url)),'utf8'));
+   await pool.query(`INSERT INTO "ProductUnit" (code,description) VALUES ('NIU','UNIDAD SINTETICA') ON CONFLICT DO NOTHING`);
+   await pool.query(`INSERT INTO "ProductCategory" (id,name,"normalizedKey") VALUES ($1,'SINTETICO','sintetico')`,[uuid(902)]);
+   await pool.query(`INSERT INTO "FuelProduct" (id,sku,description,category,"categoryId","unitCode","taxAffectationCode","greGoodsFamily","updatedAt") VALUES ($1,$2,$3,'SINTETICO',$4,'NIU','10','NON_REGULATED',now())`,[uuid(903),b.items[0].code,b.items[0].description,uuid(902)]);
+   const drafts=new GreManagementDrafts(client,owner),identity={sub:actor.userId,roles:['ADMIN'],permissions:['document.issue'],scope:actor.scope,authVersion:1};
+   const session={user:identity,headers:{authorization:'Bearer synthetic'}} as unknown as GreManagementRequest;
+   const refreshIdentity=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json(identity));
+   try {
+    const purchase=purchaseSnapshot(),productionBody=purchase.body as any;
+    const values={...request,profile:purchase.profile,body:productionBody,title:'Compra sintética',pointId:seed.scope.pointId};
+    const noMtc={...productionBody,transport:{...productionBody.transport,vehicle:{plate:'ABC123'}}};
+    const missing=await drafts.create(1,{...values,body:noMtc,operationId:uuid(904)},session);
+    const review=await drafts.review(1,missing.result.draftId,session);
+    expect(review).toMatchObject({fieldErrors:{},reviewSha256:expect.stringMatching(/^[a-f0-9]{64}$/)});
+    expect(review.body.transport?.vehicle).toEqual({plate:'ABC123'});
+    const bad=await drafts.create(1,{...values,body:{...noMtc,transport:{...noMtc.transport,vehicle:{plate:'ABC123',registration:'REG000001'}}},operationId:uuid(905)},session);
+    const badId=bad.result.draftId;
+    const invalidReview=await drafts.review(1,badId,session);
+    expect(invalidReview.reviewSha256).toBeNull();
+    expect(invalidReview.fieldErrors['body.transport.vehicle.registration']).toContain('10 a 15');
+    const confirm={operationId:uuid(906),expectedRevision:1,reviewSha256:'a'.repeat(64),confirmed:true,datesAndScopReviewed:true};
+    await expect(drafts.confirm(1,badId,confirm,session)).rejects.toThrow('Revise el borrador');
+    expect((await pool.query(`SELECT COUNT(*)::int AS n FROM "ProductionGuidesDraftAttempt"`)).rows[0].n).toBe(0);
+    expect((await pool.query(`SELECT "nextNumber" FROM "SeriesCounter" WHERE "series"='T991'`)).rows[0].nextNumber).toBe('5');
+
+    // Freeze this fixture using the previous admission rule, then execute it under the current code.
+    const old=await drafts.create(1,{...request,body:legacyBody,title:'Confirmación anterior',pointId:seed.scope.pointId,operationId:uuid(907)},session);
+    const oldId=old.result.draftId,makeReview=drafts['makeReview'].bind(drafts);
+    const previousAdmission=vi.spyOn(drafts as any,'makeReview').mockImplementation((draft,context,series,pin)=>makeReview(draft,context,series,pin,true));
+    const previouslyFrozen=await (async()=>{
+     try {
+      const reviewed=await drafts.review(1,oldId,session);
+      return await drafts['freeze'](1,oldId,{...confirm,operationId:uuid(908),reviewSha256:reviewed.reviewSha256},session);
+     } finally { previousAdmission.mockRestore(); }
+    })();
+    const historical=await drafts['execute'](1,previouslyFrozen.attempt,session);
+    expect(historical.state).toBe('RESERVED');
+    const retained=await owner.event(historical.documentId!,actor);
+    expect(retained.snapshotSha256).toBe(hash(retained.snapshot));
+    expect((retained.snapshot.body as any).transport.vehicle.registration).toBe('REG000001');
+   } finally { refreshIdentity.mockRestore(); }
    active=false;await expect(owner.current(issued)).rejects.toThrow('revocado');active=true;
    enabled=false;await expect(owner.issue(request,uuid(102),actor)).rejects.toThrow('deshabilitadas');await expect(service.process(second.documentId)).rejects.toThrow('deshabilitadas');enabled=true;
    await owner.configure(seed.scope.seriesCounterId,{...grantInput,expectedVersion:1,enabled:false},actor);await expect(owner.current(issued)).rejects.toThrow('Concesión');

@@ -1,6 +1,7 @@
 "use client";
 import {useRef,useState} from 'react';
-import {GRE_VEHICLE_DETAIL_LIMITS,validateGreAdministration,type GreVehicle,type GreVehicleDetails,type GreDriver,type GreRoute} from '@factuez/contracts';
+import {GRE_PRIVATE_VEHICLE_REGISTRATION_LABEL,GRE_VEHICLE_DETAIL_LIMITS,isGrePrivateVehicleRegistration,validateGreAdministration,type GreVehicle,type GreVehicleDetails,type GreDriver,type GreRoute} from '@factuez/contracts';
+import {privateVehicleRegistrationHelp} from './production-guide-options';
 import {Button} from '@factuez/ui/components/button';
 import {Input} from '@factuez/ui/components/input';
 import {Label} from '@factuez/ui/components/label';
@@ -14,7 +15,7 @@ const names={vehicles:['Vehículos','vehículo'],drivers:['Conductores','conduct
 const title=(r:any)=>r.plate??r.name??`${r.firstName} ${r.lastName}`;
 const detail=(r:Row)=>{
  if('plate' in r){
-  const fiscal=r.registration?'Privado · '+r.registration:'Transportista · TUC '+r.tuc;
+  const fiscal=r.tuc?'Transportista · TUC '+r.tuc:r.registration?'Privado · '+r.registration:'Privado · Sin dato MTC';
   return r.details?.osinergminRegistration?`${fiscal} · RH OSINERGMIN ${r.details.osinergminRegistration}`:fiscal;
  }
  if('origin' in r)return `${r.origin.ubigeo} · ${r.origin.address} → ${r.destination.ubigeo} · ${r.destination.address}`;
@@ -56,7 +57,7 @@ export function GreTransportAdmin({kind}:{kind:Kind}){
   if(kind==='vehicles'){
    const details:GreVehicleDetails={};
    for(const [key] of vehicleDetailFields)if(f[key])details[key]=f[key];
-   return {...base,plate:f.plate,...(f.mode==='private'?{registration:f.registration}:{tuc:f.registration}),...(Object.keys(details).length?{details}:{})};
+   return {...base,plate:f.plate,...(f.mode==='public'?{tuc:f.registration}:f.registration?{registration:f.registration}:{}),...(Object.keys(details).length?{details}:{})};
   }
   if(kind==='drivers')return {...base,identityType:f.identityType,identityNumber:f.identityNumber,firstName:f.firstName,lastName:f.lastName,license:f.license};
   return {...base,name:f.name,origin:{ubigeo:f.originUbigeo,address:f.originAddress,...(f.originEstablishment?{establishmentCode:f.originEstablishment}:{})},destination:{ubigeo:f.destinationUbigeo,address:f.destinationAddress,...(f.destinationEstablishment?{establishmentCode:f.destinationEstablishment}:{})},...(f.purchase==='yes'?{supplier:{ruc:f.supplierRuc,legalName:f.supplierName}}:{})};
@@ -66,7 +67,7 @@ export function GreTransportAdmin({kind}:{kind:Kind}){
   setFormError('');
   try{
    const row=value(),next={...ctx.draft,[kind]:rows.some(r=>r.id===row.id)?rows.map(r=>r.id===row.id?row:r):[...rows,row]};
-   validateGreAdministration(next);
+   validateGreAdministration(next,ctx.draft.vehicles);
    if(await ctx.save(next))setEditor(undefined);
    else setFormError('No se confirmó el guardado. Conserve la edición y revise el mensaje de preparación.');
   }catch(e){
@@ -81,11 +82,13 @@ export function GreTransportAdmin({kind}:{kind:Kind}){
  {!visible.length?<p role="status" className="rounded border p-4">{rows.length?'No hay coincidencias con este filtro.':'Aún no hay registros. Use Nuevo '+names[kind][1]+' para guardar el primero; no necesita completar otras secciones.'}</p>:<><div className="hidden md:block"><Table><TableHeader><TableRow><TableHead>{names[kind][1]}</TableHead><TableHead>Datos</TableHead><TableHead>Estado</TableHead><TableHead>Acciones</TableHead></TableRow></TableHeader><TableBody>{visible.map(r=><TableRow key={r.id}><TableCell>{title(r)}</TableCell><TableCell className="max-w-md whitespace-normal break-words">{detail(r)}</TableCell><TableCell>{r.active?'Activo':'Inactivo'}</TableCell><TableCell><div className="flex gap-2"><Button variant="outline" disabled={ctx.busy||ctx.locked} onClick={()=>open(r)}>Editar</Button><Button variant="outline" disabled={ctx.busy||ctx.locked} onClick={()=>setChange(r)}>{r.active?'Desactivar':'Reactivar'}</Button></div></TableCell></TableRow>)}</TableBody></Table></div><div className="space-y-3 md:hidden">{visible.map(r=><section className="space-y-3 rounded-lg border p-4" key={r.id}><h2 className="font-semibold break-words">{title(r)} · {r.active?'Activo':'Inactivo'}</h2><p className="break-words text-sm">{detail(r)}</p><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={ctx.busy||ctx.locked} onClick={()=>open(r)}>Editar</Button><Button variant="outline" disabled={ctx.busy||ctx.locked} onClick={()=>setChange(r)}>{r.active?'Desactivar':'Reactivar'}</Button></div></section>)}</div></>}
  <Dialog open={!!editor} onOpenChange={v=>{if(!v)close();}}><DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>{rows.some(r=>r.id===editor?.id)?'Editar':kind==='routes'?'Nueva':'Nuevo'} {names[kind][1]}</DialogTitle><DialogDescription>Complete datos reales revisados. Preparar este registro no acredita autorización oficial ni modifica una guía emitida.</DialogDescription></DialogHeader><form onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={ctx.busy||ctx.locked} className="grid gap-4 sm:grid-cols-2">
  {kind==='vehicles'?<>
-  <div className="min-w-0 space-y-2"><Label htmlFor="gre-admin-mode">Modalidad del vehículo</Label><select id="gre-admin-mode" className={choiceClass} value={editor?.fields.mode??'private'} onChange={e=>update('mode',e.target.value)}><option value="private">Transporte propio · registro</option><option value="public">Transportista 31 · TUC</option></select></div>
+  <div className="min-w-0 space-y-2"><Label htmlFor="gre-admin-mode">Modalidad del vehículo</Label><select id="gre-admin-mode" className={choiceClass} value={editor?.fields.mode??'private'} onChange={e=>update('mode',e.target.value)}><option value="private">Transporte propio</option><option value="public">Transportista 31 · TUC</option></select></div>
   {input('plate','Placa',8)}
   {editor?.fields.mode==='public'
    ?input('registration','TUC',20,'Use letras mayúsculas y números para el TUC. Ingrese el RH OSINERGMIN en la ficha del vehículo.')
-   :input('registration','Registro fiscal',15,'Para Compra, este campo se usa como TUC. Copie el TUC documentado de 9 a 15 letras mayúsculas o dígitos, con al menos un carácter distinto de cero. Use Placa para la matrícula. Ingrese el RH OSINERGMIN en la ficha del vehículo.')}
+   :input('registration',GRE_PRIVATE_VEHICLE_REGISTRATION_LABEL,30,privateVehicleRegistrationHelp+' Use 10 a 15 letras mayúsculas o dígitos, sin espacios y con al menos un carácter distinto de cero.')}
+  {editor?.fields.mode==='private'&&editor.fields.registration&&!isGrePrivateVehicleRegistration(editor.fields.registration)&&
+   <p role="status" className="text-xs text-muted-foreground sm:col-span-2">Este valor no cumple el formato de las nuevas GRE privadas. Corríjalo según el documento o borre el campo y guarde si corresponde omitirlo.</p>}
   <details open ref={vehicleDetails} className="min-w-0 rounded-md border p-3 sm:col-span-2">
    <summary className="cursor-pointer text-sm font-semibold">Ficha del vehículo (opcional)</summary>
    <p className="my-3 text-xs text-muted-foreground">Ingrese los datos que figuran en la evidencia revisada para esta unidad. Copie el RH con sus guiones.</p>

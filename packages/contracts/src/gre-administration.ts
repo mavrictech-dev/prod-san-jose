@@ -1,4 +1,4 @@
-import type {HydrocarbonApproval} from './production-guides';
+import {GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR,isGrePrivateVehicleRegistration,type HydrocarbonApproval} from './production-guides';
 export const GRE_APPROVAL_SPECIAL_GEOGRAPHY = 'GRE_APPROVAL_SPECIAL_GEOGRAPHY';
 export type GrePlace={ubigeo:string;address:string;establishmentCode?:string};
 export const GRE_VEHICLE_DETAIL_LIMITS = {
@@ -34,7 +34,7 @@ function validateVehicleDetails(details:unknown,field:string){
  }
 }
 function bounded(v:any,depth=0){if(depth>8)fail('draft','Estructura de preparación demasiado profunda');if(typeof v==='string'&&(v.length>2048||/[\p{Cc}\p{Cf}\ud800-\udfff\ufffe\uffff]/u.test(v)))fail('draft','Texto demasiado largo o con caracteres de control');if(v&&typeof v==='object'){if(Object.keys(v).length>100)fail('draft','Demasiados campos');for(const item of Object.values(v))bounded(item,depth+1);}}
-export function validateGreAdministration(raw:unknown):GreAdministrationDraft{
+export function validateGreAdministration(raw:unknown,previousVehicles?:readonly GreVehicle[]):GreAdministrationDraft{
  bounded(raw);const v=raw as GreAdministrationDraft;exact(v,['version','vehicles','drivers','routes','goodsCodes','approvals'],'draft');if(v.version!=='factuez.gre-administration.v1')fail('draft','Versión de preparación no compatible');
  for(const group of ['vehicles','drivers','routes','goodsCodes','approvals']as const)if(!Array.isArray(v[group])||v[group].length>100)fail(group,'Máximo 100 registros por sección');
  const ids=new Set<string>(),row=(r:any,field:string)=>{if(!uuid.test(r.id)||ids.has(r.id)||typeof r.active!=='boolean')fail(field,'Identificador duplicado o estado inválido');ids.add(r.id);};
@@ -42,12 +42,21 @@ export function validateGreAdministration(raw:unknown):GreAdministrationDraft{
  const place=(p:any,f:string)=>{exact(p,['ubigeo','address',...(Object.hasOwn(p??{},'establishmentCode')?['establishmentCode']:[])],f);if(typeof p.ubigeo!=='string'||!/^\d{6}$/.test(p.ubigeo)||p.ubigeo==='000000'||Object.hasOwn(p,'establishmentCode')&&(typeof p.establishmentCode!=='string'||!/^\d{4}$/.test(p.establishmentCode)))fail(f,'Ubigeo o establecimiento inválidos');text(p.address,300,f);};
  v.vehicles.forEach((r,i)=>{
   const f=`vehicles.${i}`,hasDetails=Object.hasOwn(r??{},'details');
-  exact(r,['id','active','plate',Object.hasOwn(r??{},'registration')?'registration':'tuc',...(hasDetails?['details']:[])],f);
+  const registrationKey=Object.hasOwn(r??{},'registration')?'registration':Object.hasOwn(r??{},'tuc')?'tuc':undefined;
+  exact(r,['id','active','plate',...(registrationKey?[registrationKey]:[]),...(hasDetails?['details']:[])],f);
   row(r,f);
   if(typeof r.plate!=='string'||!/^[A-Z0-9]{6,8}$/.test(r.plate)||plates.has(r.plate))fail(f+'.plate','Placa inválida o duplicada');
   plates.add(r.plate);
-  text(r.registration??r.tuc,30,f+'.registration');
-  if(!(r.registration!==undefined?/^[A-Z0-9]{1,15}$/:/^[A-Z0-9]{1,20}$/).test(r.registration??r.tuc??''))fail(f+'.registration','Registro o TUC: use letras mayusculas y numeros dentro del formato permitido');
+  if(registrationKey){
+   const registration=r[registrationKey];
+   if(registrationKey==='registration'&&previousVehicles&&!isGrePrivateVehicleRegistration(registration)
+     &&!previousVehicles.some(v=>v.id===r.id&&v.plate===r.plate&&v.registration===registration)){
+    fail(f+'.registration',GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR);
+   }
+   text(registration,30,f+'.registration');
+   const storedPattern=registrationKey==='registration'?/^[A-Z0-9]{1,15}$/:/^[A-Z0-9]{1,20}$/;
+   if(!storedPattern.test(registration))fail(f+'.registration','Registro o TUC: use letras mayusculas y numeros dentro del formato permitido');
+  }
   if(hasDetails)validateVehicleDetails(r.details,f+'.details');
  });
  v.drivers.forEach((r,i)=>{const f=`drivers.${i}`;exact(r,['id','active','identityType','identityNumber','firstName','lastName','license'],f);row(r,f);if(typeof r.identityNumber!=='string'||!['1','4'].includes(r.identityType)||!(r.identityType==='1'?/^\d{8}$/:/^[A-Z0-9]{1,12}$/).test(r.identityNumber)||drivers.has(r.identityType+':'+r.identityNumber))fail(f+'.identityNumber','Documento inválido o duplicado');drivers.add(r.identityType+':'+r.identityNumber);text(r.firstName,100,f+'.firstName');text(r.lastName,100,f+'.lastName');text(r.license,10,f+'.license');if(!/^[A-Z0-9]{1,10}$/.test(r.license))fail(f+'.license','Licencia: use hasta 10 letras mayusculas y numeros');});

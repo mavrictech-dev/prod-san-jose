@@ -4,6 +4,13 @@ export const PRODUCTION_GUIDES_ISSUED = 'billing.production-guides.issued.v1';
 export const PRODUCTION_GUIDES_STATUS = 'sunat.production-guides.status.v1';
 export const PRODUCTION_GUIDES_PROFILES = ['GRE09_PRIVATE04_V1','GRE09_PUBLIC01_V1','GRE31_PUBLIC_SINGLE09_V1','GRE09_HYDROCARBON_PRIVATE04_V1','GRE09_HYDROCARBON_PUBLIC01_V1','GRE09_HYDROCARBON_PRIVATE02_V1'] as const;
 export type ProductionGuidesProfile = typeof PRODUCTION_GUIDES_PROFILES[number];
+export const GRE_PRIVATE_VEHICLE_REGISTRATION_LABEL = 'TUC o certificado de habilitación vehicular (MTC)';
+export const GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR = 'La TUC o el certificado de habilitación vehicular (MTC) debe tener de 10 a 15 letras mayúsculas o dígitos, sin espacios y con al menos un carácter distinto de cero.';
+export const GRE_PRIVATE_VEHICLE_REGISTRATION_PATTERN = '^(?!0+$)[A-Z0-9]{10,15}$';
+const privateVehicleRegistration = new RegExp(GRE_PRIVATE_VEHICLE_REGISTRATION_PATTERN);
+export function isGrePrivateVehicleRegistration(value:unknown):value is string {
+ return typeof value==='string'&&privateVehicleRegistration.test(value);
+}
 export const GRE_GOODS_FAMILIES = ['UNCLASSIFIED','NON_REGULATED','DIESEL','GASOHOL_PREMIUM','GASOHOL_REGULAR','GLP','GNV'] as const;
 export type GreGoodsFamily = typeof GRE_GOODS_FAMILIES[number];
 export type HydrocarbonFamily = Exclude<GreGoodsFamily,'UNCLASSIFIED'|'NON_REGULATED'|'GNV'>;

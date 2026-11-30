@@ -7,6 +7,7 @@ export const uuid=(n:number)=>`00000000-0000-4000-8000-${n.toString().padStart(1
 export const now='2026-10-23T16:00:00.000Z';
 export function snapshot09():Snapshot{
  const body=guidePreparationBody();body.issueDate='2026-10-23T15:00:00.000Z';body.transferDate='2026-10-24';
+ body.transport.vehicle.registration='REG0000001';
  return {schemaVersion:'factuez.production-guides.v1',documentId:uuid(1),operationId:uuid(2),actorId:uuid(3),scope:{companyId:1,issuerRuc:body.sender.ruc,branchId:uuid(4),pointId:uuid(5),seriesCounterId:uuid(6),establishmentCode:'0001'},issuer:body.sender,documentType:'09',profile:'GRE09_PRIVATE04_V1',series:'T991',number:'1',body,grantVersion:1,createdAt:now,environment:'PRODUCTION'};
 }
 export function snapshotPublic09():Snapshot{

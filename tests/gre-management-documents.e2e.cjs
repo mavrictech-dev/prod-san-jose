@@ -53,7 +53,7 @@ main({enabled:true,output,work:async({http,billingDb,sunatDb,publicPorts,token,r
   const issueDate=new Date(Date.now()-60_000).toISOString(),day=new Date(Date.parse(issueDate)-18_000_000).toISOString().slice(0,10);
   const body={issueDate,transferDate:day,reasonCode:'04',sender:issuer,recipient:issuer,origin:{ubigeo:'150101',address:'ORIGEN SINTETICO',establishmentCode:'0001'},
     destination:{ubigeo:'150102',address:'DESTINO SINTETICO',establishmentCode:'0002'},grossWeight:'12',weightUnit:'KGM',
-    transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG000001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
+    transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG0000001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
     items:[{code:'SYNTHETIC-BOX',description:'CAJA SINTETICA',quantity:'1',unitCode:'GLL'}],references:[],regulatedGoods:false};
   const seriesCounterId=id(781),series='T781',profile='GRE09_PRIVATE04_V1';
   await billingDb.query('INSERT INTO "SeriesCounter" (id,"companyId","emissionPointId","documentType",series,environment,"nextNumber","updatedAt") VALUES ($1,1,$2,\'DESPATCH_ADVICE\',$3,\'PRODUCTION\',5,now())',[seriesCounterId,id(3),series]);

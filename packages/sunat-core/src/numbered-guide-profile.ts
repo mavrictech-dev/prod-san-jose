@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { boundedSupplementJson } from './fiscal-supplement-command';
 import { fiscalObject, fiscalRuc, fiscalSnapshotSha256, fiscalUuid, fiscalXml } from './fiscal-note';
-import { GuidePreparationError, prepareGuide09, type Guide09PreparationBody } from './fiscal-guide-preparation';
+import { GuidePreparationError, prepareGuide09, type Guide09PreparationBody, type Guide09ProductionPrivate04Body } from './fiscal-guide-preparation';
 
 /** Pure, independently versioned numbered candidate. The caller MUST obtain the
  * identity, body and snapshot binding from its immutable issued owner snapshot.
@@ -43,6 +43,7 @@ export type NumberedGuideInput = {
   snapshotSha256: string;
 };
 export type ValidatedNumberedGuideInput = NumberedGuideInput & { documentType: '09'; body: Guide09PreparationBody };
+type ValidatedProductionPrivate04Input = Omit<ValidatedNumberedGuideInput,'body'> & {body:Guide09ProductionPrivate04Body};
 export type NumberedGuideErrorCode = 'INVALID_NUMBERED_GUIDE_INPUT' | 'NUMBERED_GUIDE_PROFILE_NOT_ENABLED'
   | 'NUMBERED_GUIDE_ISSUER_MISMATCH' | 'NUMBERED_GUIDE_SAME_ESTABLISHMENT'
   | 'NUMBERED_GUIDE31_TRANSPORT_DETAILS_UNREPRESENTABLE';
@@ -70,7 +71,9 @@ function pattern(value: unknown, regex: RegExp): asserts value is string {
  * remains blocked. That renderer documents the annex's missing Despatch path
  * segment versus the pinned UBL XSD. Never guess vehicles/drivers or relabel 02.
  */
-export function validateNumberedGuideInput(input: unknown): ValidatedNumberedGuideInput {
+export function validateNumberedGuideInput(input: unknown): ValidatedNumberedGuideInput;
+export function validateNumberedGuideInput(input: unknown, options:{allowMissingVehicleRegistration:true}): ValidatedProductionPrivate04Input;
+export function validateNumberedGuideInput(input: unknown, options?:{allowMissingVehicleRegistration:true}): ValidatedProductionPrivate04Input {
   try {
     const value = boundedSupplementJson(input);
     exact(value, ['schemaVersion', 'documentId', 'operationId', 'issuer', 'documentType', 'series', 'number', 'body', 'snapshotSha256']);
@@ -88,12 +91,13 @@ export function validateNumberedGuideInput(input: unknown): ValidatedNumberedGui
     // This internal validation envelope is ephemeral: documentId is only its
     // syntactic ID, and v1 is an adapter constant, never evidence of a draft.
     // Its body hash is computed here and is distinct from the opaque owner claim.
-    const checked = prepareGuide09({
+    const preparationInput = {
       schemaVersion: 'factuez.guide09-preparation-input.v1', draftId: value.documentId,
       draftRevision: '"v1"', draftBodySha256: fiscalSnapshotSha256(value.body),
       issuer: value.issuer, body: value.body,
-    });
-    return { ...value, issuer: checked.issuer, body: checked.body } as ValidatedNumberedGuideInput;
+    };
+    const checked = options ? prepareGuide09(preparationInput,options) : prepareGuide09(preparationInput);
+    return { ...value, issuer: checked.issuer, body: checked.body } as ValidatedProductionPrivate04Input;
   } catch (error) {
     if (error instanceof NumberedGuideProfileError) throw error;
     if (error instanceof GuidePreparationError) {

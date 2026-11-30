@@ -8,7 +8,7 @@ type Party=NonNullable<Body['supplier']>;
 type Vehicle=NonNullable<Body['transport']>['vehicle'];
 type Driver=NonNullable<Body['transport']>['driver'];
 type Item=NonNullable<Body['items']>[number];
-type PurchaseVehicle=GuideVehicle&{registration:string};
+type PurchaseVehicle=Pick<GuideVehicle,'plate'|'registration'>;
 type Candidate={vehicle:PurchaseVehicle;supplier:Required<Party>;senderRegistration:string;vehicleAuthorization:string};
 type PurchaseChange='route'|'vehicle'|'supplier'|'goods'|'manual-route'|'manual-supplier'|'use-choices';
 
@@ -55,7 +55,7 @@ export function purchaseOptions(body:Body,catalogue:GuideCatalogue|undefined,bra
   const routes=catalogue?.routes??[],route=purchaseRoute(body,routes);
   const goods=(catalogue?.goods??[]).filter(isPurchaseGood);
   const drivers=distinct((catalogue?.drivers??[]).filter(d=>/^[A-Z0-9]{1,10}$/.test(d.license)),driverKey);
-  const vehicles=(catalogue?.vehicles??[]).filter((v):v is PurchaseVehicle=>!!v.registration&&/^[A-Z0-9]{1,15}$/.test(v.registration));
+  const vehicles=(catalogue?.vehicles??[]).filter(v=>v.tuc===undefined);
   const selected=(body.items??[]).filter(item=>item.code);
   const families=selected.map(item=>purchaseFamily(goods.find(good=>good.code===item.code)?.family));
   const groups=new Map<string,{candidate:Candidate;families:Set<PurchaseFuelFamily>}>();

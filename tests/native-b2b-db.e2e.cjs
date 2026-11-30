@@ -23,7 +23,7 @@ async function main(){await withNativeCorrection(async({pool,client:db})=>{
  const idDb=new IdentityClient({adapter:new PrismaPg(idPool)});
  try{
   await update(idPool,{root,service:'identity-service',apply:true});
-  const ruc='20100070970',branch=randomUUID(),point=randomUUID(),seriesIds={};
+  const ruc='20000000001',branch=randomUUID(),point=randomUUID(),seriesIds={};
   const company=await db.companySettings.create({data:{ruc,legalName:'ISOLATED SYNTHETIC ISSUER',companyType:'SYNTHETIC',economicActivities:[],taxAddress:'FICTITIOUS ADDRESS',ubigeo:'150101',contactEmails:[],environment:'PRODUCTION'}});
   await db.branch.create({data:{id:branch,companyId:company.id,code:'SYNTHETIC',name:'SYNTHETIC BRANCH',establishmentCode:'0001'}});
   await db.emissionPoint.create({data:{id:point,companyId:company.id,branchId:branch,code:'SYNTHETIC',name:'SYNTHETIC POINT'}});
@@ -97,14 +97,18 @@ async function main(){await withNativeCorrection(async({pool,client:db})=>{
   });
   await check('SERVICE_GRE_SIGNED_AUDIT_AND_REVISION_GRANT_REVALIDATION',async()=>{
    // Reuse the pure reviewed fixture, through its compiled contract input fixture.
-   const body={issueDate:new Date(Date.now()-60000).toISOString(),transferDate:new Date(Date.now()+86400000).toISOString().slice(0,10),reasonCode:'04',origin:{ubigeo:'150101',address:'FICTITIOUS ORIGIN',establishmentCode:'0001'},destination:{ubigeo:'150102',address:'FICTITIOUS DESTINATION',establishmentCode:'0002'},sender:{ruc,legalName:'ISOLATED SYNTHETIC ISSUER'},recipient:{ruc,legalName:'ISOLATED SYNTHETIC ISSUER'},grossWeight:'1.250',weightUnit:'KGM',transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG00001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'FICTITIOUS',lastName:'DRIVER',license:'A000000001'}},items:[{code:'SYNTHETIC-ITEM',description:'FICTITIOUS GOODS',quantity:'2.000001',unitCode:'NIU'}],references:[],regulatedGoods:false};
+   const body={issueDate:new Date(Date.now()-60000).toISOString(),transferDate:new Date(Date.now()+86400000).toISOString().slice(0,10),reasonCode:'04',origin:{ubigeo:'150101',address:'FICTITIOUS ORIGIN',establishmentCode:'0001'},destination:{ubigeo:'150102',address:'FICTITIOUS DESTINATION',establishmentCode:'0002'},sender:{ruc,legalName:'ISOLATED SYNTHETIC ISSUER'},recipient:{ruc,legalName:'ISOLATED SYNTHETIC ISSUER'},grossWeight:'1.250',weightUnit:'KGM',transport:{mode:'02',vehicle:{plate:'ABC123'},driver:{identityType:'1',identityNumber:'00000001',firstName:'FICTITIOUS',lastName:'DRIVER',license:'A000000001'}},items:[{code:'SYNTHETIC-ITEM',description:'FICTITIOUS GOODS',quantity:'2.000001',unitCode:'NIU'}],references:[],regulatedGoods:false};
    const n=await authority.resolve(actor,'production:guides:issue:09',bind('09'));
    const grant=await guides.configure(n.seriesId,{expectedVersion:0,actorKind:'SERVICE',actorId:actor.clientId,expectedClientRevision:actor.revision,enabled:true,profiles:['GRE09_PRIVATE04_V1'],expectedCredentialRevision:1,expiresAt:new Date(Date.now()+86400000).toISOString()},{userId:randomUUID(),scope:{kind:'GLOBAL'}});
    assert.equal(grant.actorId,nativeServicePrincipalId(actor.clientId));assert.equal(grant.createdByActor.revision,actor.revision);
    await guides.currentGrant(grant);serviceEnabled=false;await assert.rejects(()=>guides.currentGrant(grant));serviceEnabled=true;
+   const invalid={...body,transport:{...body.transport,vehicle:{plate:'ABC123',registration:'REG000001'}}};
+   const invalidContext=commands.context(actor,n,authorization,randomUUID());
+   await assert.rejects(()=>guides.issueB2B({seriesCounterId:n.seriesId,profile:'GRE09_PRIVATE04_V1',body:invalid},invalidContext.operationId,invalidContext),/10 a 15/);
+   assert.equal((await db.seriesCounter.findUnique({where:{id:n.seriesId}})).nextNumber,1n);
    const ctx=commands.context(actor,n,authorization,randomUUID());const result=await guides.issueB2B({seriesCounterId:n.seriesId,profile:'GRE09_PRIVATE04_V1',body},ctx.operationId,ctx);
    const row=await db.document.findUnique({where:{id:result.documentId}});assert.equal(row.createdByUserId,null);assert.equal(row.createdByActor.clientId,actor.clientId);
-   const event=await guides.event(row.id,{userId:randomUUID(),scope:{kind:'GLOBAL'}});assert.equal(event.snapshot.createdByActor.clientId,actor.clientId);await guides.current(event);
+   const event=await guides.event(row.id,{userId:randomUUID(),scope:{kind:'GLOBAL'}});assert.equal(event.snapshot.createdByActor.clientId,actor.clientId);assert.deepEqual(event.snapshot.body.transport.vehicle,{plate:'ABC123'});await guides.current(event);
    serviceEnabled=false;await assert.rejects(()=>guides.current(event));serviceEnabled=true;
    assert.equal((await db.seriesCounter.findUnique({where:{id:n.seriesId}})).nextNumber,2n);
   });

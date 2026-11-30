@@ -5,12 +5,12 @@ import type {ProductionGuidesServiceActor as ServiceActor,ProductionGuidesScope}
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {fiscalRuc} from '@factuez/sunat-core/dist/fiscal-note';
-import { allowsResource, reviewGuideDeclarations, validateGuideSettingsWrite, type AccessScope } from '@factuez/contracts';
+import { allowsResource, GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR, isGrePrivateVehicleRegistration, reviewGuideDeclarations, validateGuideSettingsWrite, type AccessScope } from '@factuez/contracts';
 import type {GreHistoryReadRequest,GreHistoryChunkRequest,GreHistoryReadResult,GreHistoryChunk} from '@factuez/contracts';
 import {getGreCommand,managementIdempotencyConflict,managementLockOperation} from './gre-management-store';
 import type { ProductionGuidesIssued as Issued, ProductionGuidesGrant as Grant, ProductionGuidesSnapshot as Snapshot, ProductionGuidesSigner, ProductionGuidesVerifier, ProductionGuidesReadPort, ProductionGuidesStatusEvent, ProductionGuidesArtifactKind } from '@factuez/contracts/production-guides';
 const PRODUCTION_GUIDES_ISSUED = 'billing.production-guides.issued.v1' as const;
-import { hydrocarbonItemFamily, productionGuidesHash as hash, productionGuidesExact as exact, productionGuidesUuid as uuid, validateProductionGuidesSnapshot, validateProductionGuidesResult, PRODUCTION_GUIDES_XSD_SHA256 } from '@factuez/sunat-core/dist/production-guides';
+import { hydrocarbonItemFamily, isPrivateGuideProfile, productionGuidesHash as hash, productionGuidesExact as exact, productionGuidesUuid as uuid, validateProductionGuidesSnapshot, validateProductionGuidesResult, PRODUCTION_GUIDES_XSD_SHA256 } from '@factuez/sunat-core/dist/production-guides';
 import {hydrocarbonRouteHash} from '@factuez/sunat-core/dist/production-guides-hydrocarbon';
 export interface ProductionGuidesRaw { $queryRawUnsafe<T=unknown>(sql:string,...args:any[]):Promise<T>; $executeRawUnsafe(sql:string,...args:any[]):Promise<number> }
 export interface ProductionGuidesBillingDb extends ProductionGuidesRaw { $transaction<T>(work:(tx:ProductionGuidesRaw)=>Promise<T>,options?:any):Promise<T> }
@@ -194,6 +194,11 @@ export class ProductionGuidesOwner {
    if(hash(g.createdByActor??null)!==hash(actor.service??null))throw new ForbiddenException('SERVICE_GRANT_REVISION_MISMATCH');
    if(actor.service){const live=await this.live(this.actorId(actor),actor.service,this.scope(n));if(!live.active||!live.canIssue)throw new ForbiddenException('REVOKED_TOKEN');}
    if(BigInt(n.nextNumber)<1n||BigInt(n.nextNumber)>99999999n)throw new ConflictException('Correlativo agotado');
+   // Managed input is bound to the persisted review above. Direct human and SERVICE requests are checked here before numbering.
+   const registration=input.body?.transport?.vehicle?.registration;
+   if(!managed&&isPrivateGuideProfile(input.profile)&&registration!==undefined&&!isGrePrivateVehicleRegistration(registration)) {
+    inputField('body.transport.vehicle.registration','GRE_INPUT_INVALID',()=>{throw Error(GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR);});
+   }
    const snapshot=inputField('body','GRE_INPUT_INVALID',()=>validateProductionGuidesSnapshot({schemaVersion:'factuez.production-guides.v1',documentId:randomUUID(),operationId,actorId:this.actorId(actor),
     ...(actor.service?{createdByActor:actor.service}:{}),scope:this.scope(n),issuer:{ruc:n.issuerRuc,legalName:n.legalName},documentType:input.profile==='GRE31_PUBLIC_SINGLE09_V1'?'31':'09',profile:input.profile,series:n.series,number:String(n.nextNumber),body:input.body,grantVersion:g.version,createdAt:this.clock(),environment:'PRODUCTION'}));
    // Current authoritative product master closes old catalogue misclassification before reservation.

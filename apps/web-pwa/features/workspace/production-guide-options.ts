@@ -4,6 +4,7 @@ type Place={ubigeo:string;address:string;establishmentCode?:string};
 export type GuideRoute={origin:Place;destination:Place;routeSha256?:string};
 export type GuideDriver={identityType:'1'|'4';identityNumber:string;firstName:string;lastName:string;license:string};
 export type GuideVehicle={plate:string;registration?:string;tuc?:string};
+export const privateVehicleRegistrationHelp='Déjelo vacío solo cuando no corresponda declararlo. Para mercancía general, la inscripción es potestativa hasta 2 t de carga útil. Para materiales peligrosos, verifique el CHVE de su régimen. El RH de OSINERGMIN se registra por separado.';
 export type GuideSeries={id:string;series:string;guideType:string;active?:boolean;establishmentCode?:string;grant:ProductionGuidesGrant|null};
 export type GuideCatalogue={goods:GuideGood[];routes:GuideRoute[];vehicles:GuideVehicle[];drivers:GuideDriver[];hydrocarbonApprovals?:HydrocarbonApproval[]};
 export type Capability={greServiceEnvironment?:'PRODUCTION';salesEnvironment?:'BETA'|'PRODUCTION';declarations?:{status:string;revision:number;blockers:string[];fiscalTransmission:false};implemented:boolean;installed:boolean;enabled:boolean;ready:boolean;blockers:string[];companyId:number;issuerRuc:string;branchId:string;pointId:string;pointRevision:number;series:GuideSeries[];fiscal:{ready?:boolean;blockers?:string[];credentialRevision:number|null;rulesSha256?:string|null;catalogue:GuideCatalogue|null}|null};

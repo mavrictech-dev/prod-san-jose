@@ -98,13 +98,21 @@ describe('Nueva GRE Compra con catálogo publicado',()=>{
     expect(decided.body.hydrocarbon?.vehicleAuthorization).toBeUndefined();
   });
 
-  it('omite vehículos y conductores publicados que no cumplen el formato del perfil Compra',()=>{
+  it('conserva el registro histórico para revisión y omite conductores con licencia inválida',()=>{
     const cap=capability();
     cap.fiscal!.catalogue!.vehicles=[{...truck,registration:'REG-A'}];
     cap.fiscal!.catalogue!.drivers=[{...driver,license:'LIC-1'}];
     const current=applyPurchaseChoices(draft(),cap,actor,'route');
-    expect(current.body.transport).toEqual({mode:'02'});
-    expect(current.body.supplier).toBeUndefined();
+    expect(current.body.transport).toEqual({mode:'02',vehicle:{...truck,registration:'REG-A'}});
+    expect(current.body.supplier).toEqual(supplier);
+  });
+
+  it('carga un vehículo privado sin dato MTC y conserva su autorización OSINERGMIN',()=>{
+    const cap=capability();
+    cap.fiscal!.catalogue!.vehicles=[{plate:truck.plate},{plate:truck.plate,tuc:'TUC731'}];
+    const current=applyPurchaseChoices(draft(),cap,actor,'route');
+    expect(current.body.transport?.vehicle).toEqual({plate:truck.plate});
+    expect(current.body.hydrocarbon?.vehicleAuthorization).toBe('AUTH A');
   });
 
   it('conserva la selección y los datos del viaje al cambiar la ruta manualmente, sin copiar SCOP de otro bien',()=>{

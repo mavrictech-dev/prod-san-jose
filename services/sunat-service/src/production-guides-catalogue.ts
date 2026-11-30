@@ -1,4 +1,5 @@
 import {operatorReviewsForCatalogue} from './gre-operator-review';
+import {GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR,isGrePrivateVehicleRegistration} from '@factuez/contracts';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,ServiceUnavailableException,Body,Controller,Get,Post,Param,Req,UseGuards} from '@nestjs/common';
 import {HYDROCARBON_RULES,validateHydrocarbonApproval,hydrocarbonRouteHash,looksLikeFuel,productionGuidesHash} from '@factuez/sunat-core/dist/production-guides';
 import {PrismaService} from './infrastructure/prisma.service';
@@ -25,14 +26,28 @@ export class ProductionGuidesCatalogueAdmin {
   const available=await this.source({companyId:Number(companyId),issuerRuc:issuer.ruc});const goods=v.goodsCodes.map((code:unknown)=>{const g=available.goods.find(g=>g.code===code);if(!g)throw new BadRequestException('Bien o unidad inactivos/fuera del catálogo de productos');if(!g.greGoodsFamily||g.greGoodsFamily==='UNCLASSIFIED')throw new BadRequestException('Clasifique primero el producto en el maestro GRE');if(g.greGoodsFamily==='GNV')throw new BadRequestException('GNV: defina suministro en estación o transporte GNC/GNL antes de habilitar una guía');if(g.greGoodsFamily==='NON_REGULATED'&&looksLikeFuel(g))throw new BadRequestException('Un combustible no puede incorporarse como bien no regulado');return {...g,classification:g.greGoodsFamily==='NON_REGULATED'?'NON_REGULATED' as const:'HYDROCARBON' as const,family:g.greGoodsFamily as any};});
   const place=(p:any)=>{const keys=['ubigeo','address',...(Object.hasOwn(p??{},'establishmentCode')?['establishmentCode']:[])];exact(p,keys);if(typeof p.ubigeo!=='string'||!/^\d{6}$/.test(p.ubigeo)||p.ubigeo==='000000'||Object.hasOwn(p,'establishmentCode')&&(typeof p.establishmentCode!=='string'||!/^\d{4}$/.test(p.establishmentCode)))throw new BadRequestException('Ubigeo o establecimiento inválidos');return {ubigeo:p.ubigeo,address:text(p.address),...(p.establishmentCode!==undefined?{establishmentCode:p.establishmentCode}:{})};};
   const routes=v.routes.map((r:any)=>{exact(r,['origin','destination']);return {origin:place(r.origin),destination:place(r.destination)};});
-  const vehicles=v.vehicles.map((r:any)=>{exact(r,['plate',...(Object.hasOwn(r??{},'registration')?['registration']:['tuc'])]);if(!/^[A-Z0-9]{6,8}$/.test(r.plate))throw new BadRequestException('Placa inválida');return {plate:r.plate,...(r.registration!==undefined?{registration:text(r.registration,30)}:{tuc:text(r.tuc,30)})};});
+  const vehicles=v.vehicles.map((r:any)=>{
+   const key=Object.hasOwn(r??{},'registration')?'registration':Object.hasOwn(r??{},'tuc')?'tuc':undefined;
+   exact(r,key?['plate',key]:['plate']);
+   if(typeof r.plate!=='string'||!/^[A-Z0-9]{6,8}$/.test(r.plate))throw new BadRequestException('Placa inválida');
+   if(key==='tuc')return {plate:r.plate,tuc:text(r.tuc,30)};
+   if(key==='registration'){
+    const registration=text(r.registration,30);
+    if(registration!==r.registration)throw new BadRequestException(GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR);
+    return {plate:r.plate,registration};
+   }
+   return {plate:r.plate};
+  });
   const drivers=v.drivers.map((r:any)=>{exact(r,['identityType','identityNumber','firstName','lastName','license']);if(!['1','4'].includes(r.identityType)||typeof r.identityNumber!=='string'||!(r.identityType==='1'?/^\d{8}$/:/^[A-Z0-9]{1,12}$/).test(r.identityNumber))throw new BadRequestException('Documento del conductor inválido');return {identityType:r.identityType,identityNumber:r.identityNumber,firstName:text(r.firstName,100),lastName:text(r.lastName,100),license:text(r.license,30)};});
   let hydrocarbonApprovals:any[]=[];try{if(v.hydrocarbonApprovals!==undefined&&(!Array.isArray(v.hydrocarbonApprovals)||v.hydrocarbonApprovals.length>100))throw Error('Máximo 100 habilitaciones');hydrocarbonApprovals=(v.hydrocarbonApprovals??[]).map((raw:any)=>{const {routeIndex,...approval}=raw;if(routeIndex!==undefined){if(!Number.isSafeInteger(routeIndex)||!routes[routeIndex])throw Error('Ruta de habilitación inválida');approval.routeSha256=hydrocarbonRouteHash(routes[routeIndex]);}return validateHydrocarbonApproval(approval);});}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Revisión de hidrocarburos inválida');}
   const catalogue:ProductionGuidesCatalogue={version:'factuez.production-guides.catalogue.v1',companyId:Number(companyId),issuerRuc:issuer.ruc,sourceUrl:v.sourceUrl,sourceSha256:v.sourceSha256,units:[...new Set<string>(goods.map((g:any)=>g.unitCode))],ubigeos:[...new Set<string>(routes.flatMap((r:any)=>[r.origin.ubigeo,r.destination.ubigeo]))],goods,routes,vehicles,drivers,...(hydrocarbonApprovals.length?{hydrocarbonApprovals,officialRules:HYDROCARBON_RULES}:{})};
   const persist=async(tx:any)=>{
    const reviews=await operatorReviewsForCatalogue(tx,Number(companyId),issuer.ruc,hydrocarbonApprovals);if(reviews.length)catalogue.operatorReviews=reviews;
    await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtextextended($1,0))','native-gre-catalogue:'+issuer.ruc);
-   const row=(await tx.$queryRawUnsafe('SELECT "revision" FROM "ProductionGuidesCatalogue" WHERE "issuerRuc"=$1 ORDER BY "revision" DESC LIMIT 1',issuer.ruc))[0];if((row?.revision??0)!==v.expectedRevision)throw new ConflictException('El catálogo GRE cambió; recargue antes de guardar');
+   const row=(await tx.$queryRawUnsafe('SELECT "revision","payload" FROM "ProductionGuidesCatalogue" WHERE "issuerRuc"=$1 ORDER BY "revision" DESC LIMIT 1',issuer.ruc))[0];if((row?.revision??0)!==v.expectedRevision)throw new ConflictException('El catálogo GRE cambió; recargue antes de guardar');
+   // Administration already checked new values against the prior draft under lock.
+   if(!existingTransaction&&vehicles.some((vehicle:{plate:string;registration?:string})=>vehicle.registration!==undefined&&!isGrePrivateVehicleRegistration(vehicle.registration)
+     &&!row?.payload?.vehicles?.some((prior:unknown)=>productionGuidesHash(prior)===productionGuidesHash(vehicle))))throw new BadRequestException(GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR);
    const current=await this.fiscal.status(companyId,'PRODUCTION',authorization);if(current.ruc!==issuer.ruc)throw new ConflictException('Cambió el emisor autorizado');
    await tx.$executeRawUnsafe('INSERT INTO "ProductionGuidesCatalogue" ("issuerRuc","revision","companyId","payload","payloadSha256","reviewedBy") VALUES ($1,$2,$3,$4::jsonb,$5,$6::uuid)',issuer.ruc,v.expectedRevision+1,Number(companyId),JSON.stringify(catalogue),productionGuidesHash(catalogue),actorId);
   };if(existingTransaction)await persist(existingTransaction);else await this.db.$transaction(persist,{timeout:15000});return existingTransaction?{companyId:Number(companyId),issuerRuc:issuer.ruc,revision:v.expectedRevision+1,catalogue}:this.read(Number(companyId),issuer.ruc);

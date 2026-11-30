@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {emptyGreAdministration,validateGreAdministration} from '../packages/contracts/src/gre-administration';
+import {emptyGreAdministration,validateGreAdministration,type GreVehicle} from '../packages/contracts/src/gre-administration';
 import {mergeGreAdministration,sameGreValue} from '../apps/web-pwa/features/workspace/gre-administration-merge';
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const vehicle={id:id(1),active:true,plate:'ABC123',registration:'REG000001'};
@@ -18,6 +18,14 @@ describe('administrative draft strict contract',()=>{
   expect(validateGreAdministration(draft)).toEqual(draft);
   expect(validateGreAdministration({...draft,vehicles:[vehicle]}).vehicles[0]).not.toHaveProperty('details');
   expect(()=>validateGreAdministration({...draft,vehicles:[{...vehicle,registration:details.osinergminRegistration,details}]})).toThrow(/Registro o TUC/);
+ });
+ it('retains an unchanged historical registration and allows explicit correction or omission',()=>{
+  const {registration,...plateOnly}=vehicle;
+  const prepare=(vehicles:GreVehicle[])=>({...emptyGreAdministration(),vehicles});
+  expect(validateGreAdministration(prepare([vehicle]),[vehicle]).vehicles[0]).toEqual(vehicle);
+  expect(()=>validateGreAdministration(prepare([vehicle]),[])).toThrow(/10 a 15/);
+  expect(validateGreAdministration(prepare([plateOnly]),[vehicle]).vehicles[0]).toEqual(plateOnly);
+  expect(validateGreAdministration(prepare([{...vehicle,registration:'CHVE000001'}]),[vehicle]).vehicles[0].registration).toBe('CHVE000001');
  });
  it.each([
   [{},'details'],[null,'details'],[{osinergminRegistration:'AB'},'details.osinergminRegistration'],

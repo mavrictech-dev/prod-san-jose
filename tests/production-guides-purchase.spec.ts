@@ -7,6 +7,7 @@ import {createGuideSidecarPki} from './helpers/guide-sidecar-ephemeral-pki.fixtu
 import {purchaseSnapshot,purchaseCatalogue} from './production-guides-purchase.fixture';
 import {fuelSnapshot} from './production-guides-hydrocarbon.fixture';
 import {safeXml} from '../services/sunat-service/src/infrastructure/sunat/safe-xml';
+import {isGrePrivateVehicleRegistration} from '../packages/contracts/src/production-guides';
 describe('ordinary purchase09/private02, multi-family v2',()=>{
  it('permits CDATA text only in the opted-in CDR parser, still refusing active or ambiguous markup',()=>{
   const xml='<ApplicationResponse><Description><![CDATA[SYNTHETIC TEXT]]></Description></ApplicationResponse>';
@@ -19,6 +20,29 @@ describe('ordinary purchase09/private02, multi-family v2',()=>{
   const x=buildProductionGuidesXml(s),pki=createGuideSidecarPki(s.issuer.ruc),signed=signLocalGuideXml({issuerRuc:s.issuer.ruc,documentType:'09',fullNumber:x.fullNumber,unsignedXml:x.xml},pki.issuer.pkcs12,pki.password);
   expect(x.xml.match(/>81<\/cbc:DocumentTypeCode>/g)).toHaveLength(2);expect(x.xml).toContain('>Compra</cbc:HandlingInstructions>');expect(x.xml).toContain('<cac:SellerSupplierParty>');expect(x.xml).toContain(`listID="${b.supplier.ruc}"`);
   expect(x.xml).toContain(`listID="${s.issuer.ruc}"`);await validateOfficialGreXml(signed.xml,`${s.issuer.ruc}-09-${x.fullNumber}.xml`);
+ },60000);
+ it('requires the published vehicle record to match exactly, even when registration can be omitted',async()=>{
+  const snapshot=purchaseSnapshot();
+  const catalogue=structuredClone(purchaseCatalogue(snapshot));
+  delete (snapshot.body as any).transport.vehicle.registration;
+  await expect(new ProductionGuidesCatalogueRules(catalogue).validate(snapshot,{rulesSha256:hash(catalogue)} as any)).rejects.toThrow('GRE_TRANSPORT_NOT_APPROVED');
+ });
+ it.each([undefined,'CHVE000001','REG000001'])('signs Compra with registration %s and keeps the RH separate in official XSD/XSL',async registration=>{
+  const s=purchaseSnapshot(),body=s.body as any;
+  body.transport.vehicle={plate:body.transport.vehicle.plate,...(registration===undefined?{}:{registration})};
+  const catalogue=purchaseCatalogue(s);
+  const rules=new ProductionGuidesCatalogueRules(catalogue);
+  await rules.validate(s,{rulesSha256:hash(catalogue)} as any);
+  const unsigned=buildProductionGuidesXml(s);
+  expect(unsigned.snapshotSha256).toBe(hash(s));
+  expect(unsigned.xml).toContain(`<cbc:ID>${body.transport.vehicle.plate}</cbc:ID>`);
+  expect(unsigned.xml).toContain('<cbc:ID schemeID="13" schemeName="Entidad Autorizadora">RH-VEHICLE</cbc:ID>');
+  if(registration===undefined)expect(unsigned.xml).not.toContain('ApplicableTransportMeans');
+  else expect(unsigned.xml).toContain(`<cbc:RegistrationNationalityID>${registration}</cbc:RegistrationNationalityID>`);
+  const pki=createGuideSidecarPki(s.issuer.ruc);
+  const signed=signLocalGuideXml({issuerRuc:s.issuer.ruc,documentType:'09',fullNumber:unsigned.fullNumber,unsignedXml:unsigned.xml},pki.issuer.pkcs12,pki.password);
+  await validateOfficialGreXml(signed.xml,`${s.issuer.ruc}-09-${unsigned.fullNumber}.xml`);
+  if(registration==='REG000001')expect(isGrePrivateVehicleRegistration(registration)).toBe(false);
  },60000);
  it.each(['supplier-self','supplier-missing','recipient-other','origin-buyer','reason04','public','BJ','zero','duplicate','missing-scop','extra-scop','GLP','v1'] as const)('blocks %s without relabelling or conversions',kind=>{
   const s=purchaseSnapshot(),b=s.body as any;

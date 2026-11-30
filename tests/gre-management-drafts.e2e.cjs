@@ -5,7 +5,7 @@ const path=require('node:path');
 const {randomUUID}=require('node:crypto');
 
 const prefix='/api/v1/production-guides/management';
-const output=path.resolve('output/gre-management-v1-20261128/drafts-integration');
+const output=path.resolve('output/gre-tuc-condicional/drafts-integration');
 const migration='services/billing-service/prisma/updates/20261128_gre_management_v1.sql';
 
 async function verifyPurchaseDraftTuc({api,billingDb,id,input,counts}) {
@@ -27,7 +27,7 @@ async function verifyPurchaseDraftTuc({api,billingDb,id,input,counts}) {
   await api(purchasePath+'/restore','POST',{operationId:randomUUID(),expectedRevision:3,confirmed:true});
   const blocked=await get(purchasePath+'/review');
   assert.deepEqual(Object.keys(blocked.fieldErrors),['body.transport.vehicle.registration']);
-  assert.match(blocked.fieldErrors['body.transport.vehicle.registration'],/TUC.*9 a 15.*Administración GRE > Vehículos.*documentado/);
+  assert.match(blocked.fieldErrors['body.transport.vehicle.registration'],/TUC.*10 a 15.*Administración GRE > Vehículos/);
   assert.equal(blocked.reviewSha256,null);
   const blockedOp=randomUUID();
   const rejected=await api(purchasePath+'/confirm','POST',{operationId:blockedOp,expectedRevision:4,reviewSha256:'a'.repeat(64),confirmed:true,datesAndScopReviewed:true},{expected:409});
@@ -43,11 +43,12 @@ async function verifyPurchaseDraftTuc({api,billingDb,id,input,counts}) {
   const purchaseCounts=(await billingDb.query('SELECT (SELECT count(*)::int FROM "Document") AS documents,(SELECT count(*)::int FROM "ProductionGuidesReservation") AS reservations,(SELECT count(*)::int FROM "OutboxEvent") AS outbox,(SELECT "nextNumber"::int FROM "SeriesCounter" WHERE id=$1) AS next',[input.seriesCounterId])).rows[0];
   assert.deepEqual(purchaseCounts,counts);
   let expectedRevision=4;
-  for(const registration of ['REG000001','ABCDEFGHIJKLMNO']) {
-    const correctedBody={...purchase.body,transport:{...purchase.body.transport,vehicle:{plate:'ABC123',registration}}};
+  for(const vehicle of [{plate:'ABC123'},{plate:'ABC123',registration:'REG0000001'},{plate:'ABC123',registration:'ABCDEFGHIJKLMNO'}]) {
+    const correctedBody={...purchase.body,transport:{...purchase.body.transport,vehicle}};
     await api(purchasePath+'/edit','POST',{...purchase,body:correctedBody,operationId:randomUUID(),expectedRevision:expectedRevision++});
     const corrected=await get(purchasePath+'/review');
     assert.deepEqual(corrected.fieldErrors,{});
+    assert.deepEqual(corrected.body.transport.vehicle,vehicle);
     assert.match(corrected.reviewSha256,/^[a-f0-9]{64}$/);
   }
 }
@@ -125,7 +126,7 @@ if(require.main===module) require('./gre-fuel-attestation-bootstrap.e2e.cjs').ma
     issueDate,transferDate:new Date(Date.parse(issueDate)-18000000).toISOString().slice(0,10),reasonCode:'04',
     sender:issuer,recipient:issuer,origin:{ubigeo:'150101',address:'ORIGEN SINTETICO',establishmentCode:'0001'},
     destination:{ubigeo:'150102',address:'DESTINO SINTETICO',establishmentCode:'0002'},grossWeight:'12',weightUnit:'KGM',
-    transport:{mode:'02',vehicle:{plate:'ABC123',registration:'REG000001'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
+    transport:{mode:'02',vehicle:{plate:'ABC123'},driver:{identityType:'1',identityNumber:'00000001',firstName:'SYNTHETIC',lastName:'DRIVER',license:'A000000001'}},
     items:[{code:'SYNTHETIC-BOX',description:'CAJA SINTETICA',quantity:'2',unitCode:'NIU'}],references:[],regulatedGoods:false,
   }};
   await api(path+'/edit','POST',{...input,operationId:randomUUID(),expectedRevision:4,title:'Listo para revisión'});

@@ -1,7 +1,7 @@
 'use client';
 
 import {useState} from 'react';
-import {GRE_PURCHASE_VEHICLE_TUC_ERROR,isGrePurchaseVehicleTuc,type GreDraftBody,type GreDraftValues} from '@factuez/contracts';
+import {GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR,isGrePrivateVehicleRegistration,type GreDraftBody,type GreDraftValues} from '@factuez/contracts';
 import {Button} from '@factuez/ui/components/button';
 import {Choose,Field,isoLocal,PartyFields,toLocal} from './gre-draft-fields';
 import {
@@ -118,9 +118,9 @@ export function GrePurchaseDraftFields({values,onChange,capability,actorId,issue
           <div><dt className="text-muted-foreground">Serie</dt><dd>{seriesRow?.series??(values.seriesCounterId?(capability?.series.find(s=>s.id===values.seriesCounterId)?.series??'Guardada')+' · pendiente de validar':'Pendiente')}</dd></div>
           <div>
             <dt className="text-muted-foreground">Vehículo</dt>
-            <dd>{savedVehicle?.plate??'Pendiente'}
-              {savedVehicle&&!isGrePurchaseVehicleTuc(savedVehicle.registration)&&
-                <p role="status" className="mt-1 text-sm text-destructive">{GRE_PURCHASE_VEHICLE_TUC_ERROR} Puede guardar el borrador y volver a seleccionar el vehículo cuando se publique el catálogo corregido.</p>}
+            <dd>{savedVehicle?.plate??'Pendiente'}{savedVehicle?.registration&&' · '+savedVehicle.registration}
+              {savedVehicle?.registration!==undefined&&!isGrePrivateVehicleRegistration(savedVehicle.registration)&&
+                <p role="status" className="mt-1 text-sm text-destructive">{GRE_PRIVATE_VEHICLE_REGISTRATION_ERROR} Revise el documento en Administración GRE &gt; Vehículos y vuelva a seleccionarlo tras publicar el catálogo corregido.</p>}
             </dd>
           </div>
           <div><dt className="text-muted-foreground">Conductor</dt><dd>{body.transport?.driver?.firstName?body.transport.driver.firstName+' '+(body.transport.driver.lastName??''):'Pendiente'}</dd></div>
@@ -134,7 +134,7 @@ export function GrePurchaseDraftFields({values,onChange,capability,actorId,issue
         {canFill&&<Button size="sm" variant="outline" onClick={()=>onChange(choices)}>Cargar opciones únicas pendientes</Button>}
         {(tripDetails||route||!catalogue)&&<div className="grid gap-3 sm:grid-cols-2">
           {(tripDetails||!vehicle||vehicles.length>1)&&<Choose label="Vehículo compatible" value={vehicle?vehicleKey(vehicle):''}
-            options={[blank,...vehicles.map(v=>({value:vehicleKey(v),label:v.plate+' · '+v.registration}))]}
+            options={[blank,...vehicles.map(v=>({value:vehicleKey(v),label:v.plate+(v.registration?' · '+v.registration:'')}))]}
             hint={!vehicles.length?'Pendiente de una habilitación para la ruta y los bienes.':body.transport?.vehicle&&!vehicle?'El vehículo guardado requiere revisión.':undefined}
             onChange={value=>reconcile({transport:{...body.transport,vehicle:vehicles.find(v=>vehicleKey(v)===value)}},'vehicle')}/>}
           {(tripDetails||!supplier||suppliers.length>1)&&<Choose label="Proveedor compatible" value={supplier?supplierKey(supplier):''}
