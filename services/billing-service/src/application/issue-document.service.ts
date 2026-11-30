@@ -140,16 +140,18 @@ export class IssueDocumentService {
       ) {
         throw new ForbiddenException("Sede, punto o serie no autorizados");
       }
+      const company = await tx.companySettings.findUniqueOrThrow({ where: { id: point.companyId } });
       if (context.productionService || context.b2b || process.env.STATION_MASTER_CRUD_ENABLED === 'true' || process.env.BILLING_PRODUCTION_ISSUANCE_ENABLED === 'true') {
-        await tx.$queryRawUnsafe('SELECT "id" FROM "SeriesCounter" WHERE "companyId" = $1 AND "documentType" = $2::"DocumentType" AND "series" = $3 FOR UPDATE',
-          point.companyId, input.documentType, input.series);
+        await tx.$queryRawUnsafe('SELECT "id" FROM "SeriesCounter" WHERE "companyId" = $1 AND "documentType" = $2::"DocumentType" AND "series" = $3 AND "environment" = $4::"SunatEnvironment" FOR UPDATE',
+          point.companyId, input.documentType, input.series, company.environment);
       }
       const counter = await tx.seriesCounter.findUnique({
         where: {
-          companyId_documentType_series: {
+          companyId_documentType_series_environment: {
             companyId: point.companyId,
             documentType: input.documentType,
             series: input.series,
+            environment: company.environment,
           },
         },
       });
@@ -172,9 +174,6 @@ export class IssueDocumentService {
           where: { id: prior.documentId },
         });
 
-      const company = await tx.companySettings.findUniqueOrThrow({
-        where: { id: point.companyId },
-      });
       if(counter.environment!==undefined&&counter.environment!==company.environment)throw new BadRequestException('La serie pertenece a otro ambiente. Seleccione una serie productiva nueva; el historial Beta se conserva');
       const production = company.environment === 'PRODUCTION';
       if (company.environment !== 'BETA' && (!production || process.env.BILLING_PRODUCTION_ISSUANCE_ENABLED !== 'true'))

@@ -1,9 +1,11 @@
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { FrozenPrintPresentationV1, FiscalDocumentSnapshot } from '../packages/contracts/src';
 import { documentSample } from './qa-print-formats.mjs';
 
 import { CurrentPdfService } from '../services/sunat-service/src/application/current-pdf.service';
+import { renderLocalDocumentPdf } from '../packages/pdf-renderer/src';
 const draw = { sale: vi.fn(), gre: vi.fn() };
 
 const branchId = '20000000-0000-4000-8000-000000000001';
@@ -17,6 +19,17 @@ function document(type = '03') {
   value.printPresentation!.branchAddress = 'DIRECCIÓN EN LA EMISIÓN';
   return value;
 }
+
+it.each(['01', '03'])('prints the Max Gas default logo only for its issuer on document %s', async type => {
+  const snapshot = document(type);
+  const logo = readFileSync(new URL('../packages/pdf-renderer/assets/max-gas-gre-logo.jpg', import.meta.url));
+  for (const ruc of ['20600979630', '20175642341']) {
+    snapshot.issuer.identityNumber = ruc;
+    snapshot.printPresentation!.issuerRuc = ruc;
+    const pdf = await renderLocalDocumentPdf(snapshot, 'a4');
+    expect(pdf.includes(logo)).toBe(ruc === '20600979630');
+  }
+});
 beforeEach(() => {
   vi.stubEnv('PRINT_SETTINGS_ENABLED', 'true');
   profile = structuredClone(document().printPresentation!);

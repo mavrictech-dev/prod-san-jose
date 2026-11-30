@@ -175,7 +175,7 @@ model SeriesCounter {
   documents     Document[]
 
   @@unique([id, companyId])
-  @@unique([companyId, documentType, series])
+  @@unique([companyId, documentType, series, environment])
 }
 
 model FuelProduct {
@@ -272,7 +272,7 @@ model Document {
   company        CompanySettings @relation(fields: [companyId], references: [id], onDelete: Restrict)
   seriesCounter  SeriesCounter @relation(fields: [seriesCounterId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
 
-  @@unique([companyId, type, series, number])
+  @@unique([seriesCounterId, number])
   @@unique([id, companyId])
   @@unique([companyId, originSystem, originId])
   @@index([issueDate, type, sunatStatus])

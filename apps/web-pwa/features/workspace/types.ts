@@ -55,6 +55,7 @@ export type DocumentRow = {
   issuerRuc: string;
   id: string;
   fullNumber: string;
+  environment?: 'BETA' | 'PRODUCTION';
   documentType: string;
   customerLegalName: string;
   payableAmount: string;

@@ -19,7 +19,8 @@ function migrations(root,service){
   {id:'20261128_gre_management_v1',sql:sql('updates/20261128_gre_management_v1.sql'),tables:[
    'ProductionGuidesManagementCommand','ProductionGuidesManagementStream','ProductionGuidesManagementEntry',
    'ProductionGuidesOperationDraft','ProductionGuidesDraftVersion','ProductionGuidesDraftAttempt',
-   'ProductionGuidesManagementEvidence','ProductionGuidesManagementEvidenceLink','ProductionGuidesManagementRelation']}
+   'ProductionGuidesManagementEvidence','ProductionGuidesManagementEvidenceLink','ProductionGuidesManagementRelation']},
+  {id:'20261130_sales_series_environment_v1',sql:sql('updates/20261130_sales_series_environment_v1.sql')}
  ]:[{id:'20261123_native_gre_sunat_v1',sql:sql('production-guides.sql'),tables:['ProductionGuidesJob','ProductionGuidesArtifact','ProductionGuidesStatusOutbox']},{id:'20261123_tax_profiles_v1',sql:sql('updates/20261123_tax_profiles_v1.sql')},{id:'20261123_gre_catalogue_v1',sql:sql('updates/20261123_gre_catalogue_v1.sql'),tables:['ProductionGuidesCatalogue']},{id:'20261126_gre_administration_v1',sql:sql('updates/20261126_gre_administration_v1.sql'),tables:['ProductionGuidesAdministrationDraft']}];
 }
 async function update(pool,{root,service,apply=false}){

@@ -15,7 +15,12 @@ export interface Row {
   borderTop?: boolean; borderBottom?: boolean; borderSides?: boolean;
 }
 type Block = Row | { kind: 'masthead' } | { kind: 'image'; bytes: Buffer; side: number } |
-  { kind: 'space'; height: number } | { kind: 'closing'; description: string; qr?: Buffer; digest?: string };
+  { kind: 'space'; height: number } | { kind: 'closing'; description: string; qr?: Buffer; digest?: string } |
+  GuideVerification;
+interface GuideVerification {
+  kind: 'guideVerification'; description: string; trace: readonly (readonly [string, string])[];
+  qr?: { bytes: Buffer; url: string }; side: number;
+}
 interface MeasuredRow { block: Row; lines: string[][]; lineHeight: number; count: number; height: number }
 interface Header {
   fullNumber: string; ruc: string; label: string; issueDate: string;
@@ -23,6 +28,7 @@ interface Header {
   guide?: boolean; presentation: ResolvedPresentation;
   /** Measurements from the supplied A4 models, never business defaults. */
   reference?: boolean;
+  nativeGuide?: { referenceLogoFit?: readonly [number, number] };
   issuer?: { legalName: string; tradeName?: string; address?: string };
 }
 
@@ -64,7 +70,10 @@ export class LocalPdfLayout {
     this.content = this.width - this.margin * 2;
     this.size = this.ticket ? 8 : this.reference ? 7 : header.guide ? 8 : 9;
     this.doc = new PDFDocument({ autoFirstPage: false, bufferPages: true, compress: true,
-      info: { Title: `${header.fullNumber} - ${header.productionStatus ? `${header.label} · PRODUCCIÓN` : 'Prueba local'}`, Author: 'Mavric Technologies', CreationDate: new Date(header.issueDate) } });
+      info: {
+        Title: `${header.fullNumber} - ${header.productionStatus ? `${header.label} · PRODUCCIÓN` : 'Prueba local'}`,
+        Author: header.nativeGuide ? header.issuer?.legalName : 'Mavric Technologies', CreationDate: new Date(header.issueDate),
+      } });
     this.doc.registerFont('Inter', FONT).registerFont('InterBold', BOLD).font('Inter');
   }
 
@@ -114,6 +123,22 @@ export class LocalPdfLayout {
     this.blocks.push({ kind: 'closing', ...value, description: clean(value.description) });
   }
 
+  guideVerification(description: string, trace: GuideVerification['trace'], qr?: { bytes: Buffer; url: string }): void {
+    const side = qr ? (qr.url.length > 500 ? 140 : 108) : 0;
+    this.blocks.push({ kind: 'guideVerification', description: clean(description), trace, qr, side });
+  }
+
+  private guideVerificationWidth(block: GuideVerification): number {
+    return block.qr ? this.content - block.side - 18 : this.content;
+  }
+
+  private guideVerificationHeight(block: GuideVerification): number {
+    this.font(8);
+    const descriptionHeight = wrap(this.doc, block.description, this.guideVerificationWidth(block)).length *
+      (this.doc.currentLineHeight(true) + 1);
+    return Math.max(block.side + 22, block.trace.length * 13 + descriptionHeight + 14);
+  }
+
   private font(size: number, bold = false): void {
     this.doc.font(this.reference ? bold ? 'Helvetica-Bold' : 'Helvetica' : bold ? 'InterBold' : 'Inter').fontSize(size);
   }
@@ -137,6 +162,11 @@ export class LocalPdfLayout {
     const requested = presentation.settings.logoWidthMm * MM;
     const boxWidth = this.ticket ? this.content : this.reference ? 216 : 205;
     const availableWidth = this.ticket ? this.content : this.content - boxWidth - 16;
+    const fit = this.reference ? this.header.nativeGuide?.referenceLogoFit : undefined;
+    if (fit) {
+      const width = Math.min(fit[0], availableWidth, fit[1] / ratio);
+      return { width, height: width * ratio };
+    }
     const width = Math.min(requested, availableWidth, (this.ticket ? 58 : this.reference ? 52 : 72) / ratio);
     return { width, height: width * ratio };
   }
@@ -220,7 +250,7 @@ export class LocalPdfLayout {
       const x = this.width - this.margin - head.boxWidth;
       const top = y + (head.height - head.cardHeight) / 2;
       this.doc.save().lineWidth(0.8).rect(x, top, head.boxWidth, head.cardHeight)
-        .fillAndStroke('#ffffff', '#b7b7b7').restore();
+        .fillAndStroke('#ffffff', this.header.nativeGuide ? '#222222' : '#b7b7b7').restore();
       let textY = top + 12;
       for (const line of head.card) textY += this.linesAt(line.text, x + 12, textY,
         head.boxWidth - 24, line.size, { bold: true, align: 'center' }) + line.gap;
@@ -316,7 +346,8 @@ export class LocalPdfLayout {
     const measured = this.blocks.map(block => block.kind === 'row' ? this.measured(block) : undefined);
     const heights = this.blocks.map((block, index) => block.kind === 'row' ? measured[index]!.height :
       block.kind === 'masthead' ? this.mastheadHeight() : block.kind === 'space' ? block.height :
-        block.kind === 'closing' ? this.header.guide ? 82 : 104 : block.side + 8);
+        block.kind === 'closing' ? this.header.guide ? 82 : 104 :
+          block.kind === 'guideVerification' ? this.guideVerificationHeight(block) : block.side + 8);
     const banner = this.ticket ? 42 : this.reference ? 0 : 28, footer = this.ticket ? 94 : this.reference ? 45 : 82;
     const pageHeight = this.ticket ? Math.max(180, this.margin * 2 + banner + footer + heights.reduce((a, b) => a + b, 0)) : this.reference ? 842 : 841.89;
     if (pageHeight > 14400) { doc.end(); doc.resume(); throw new Error('Ticket demasiado largo; utilice A4'); }
@@ -330,7 +361,9 @@ export class LocalPdfLayout {
     const page = (table?: Row) => {
       doc.addPage({ size: [this.width, pageHeight], margin: 0 });
       if (this.reference) {
-        this.linesAt(this.fiscalStatus ? `${this.header.label} · PRODUCCIÓN · ${this.fiscalStatus}` : 'DOCUMENTO LOCAL DE PRUEBA - SIN VALIDEZ TRIBUTARIA - LOCAL / BETA', this.margin, 5, this.content, 5.5, { bold: true });
+        const header = this.fiscalStatus ? `${this.header.label} · PRODUCCIÓN · ${this.fiscalStatus}` : 'DOCUMENTO LOCAL DE PRUEBA - SIN VALIDEZ TRIBUTARIA - LOCAL / BETA';
+        this.linesAt(this.header.nativeGuide ? `${visualNumber(this.header.fullNumber)} · ${this.warning()}` : header,
+          this.margin, 5, this.content, 6, { bold: true });
       } else {
         this.linesAt(this.fiscalStatus ? `${this.header.label} · PRODUCCIÓN` : 'DOCUMENTO LOCAL DE PRUEBA', this.margin, this.margin, this.content, this.ticket ? 7.5 : 8, { bold: true });
         this.linesAt(`${this.warning()}${this.fiscalStatus ? '' : ' · LOCAL / BETA'}`, this.margin, this.margin + 12, this.content, this.ticket ? 6.5 : 7);
@@ -345,6 +378,22 @@ export class LocalPdfLayout {
         if (!this.ticket && y + heights[index] > bottom) page();
         if (block.kind === 'masthead') this.drawMasthead(y);
         else if (block.kind === 'image') doc.image(block.bytes, this.ticket ? (this.width - block.side) / 2 : this.margin, y, { width: block.side, height: block.side });
+        else if (block.kind === 'guideVerification') {
+          const textWidth = this.guideVerificationWidth(block);
+          let top = y + 4;
+          for (const [label, value] of block.trace) {
+            this.linesAt(label, this.margin, top, 94, 7, { bold: true });
+            this.linesAt(value, this.margin + 94, top, textWidth - 94, 7);
+            top += 13;
+          }
+          this.linesAt(block.description, this.margin, top + 5, textWidth, 8);
+          if (block.qr) {
+            const x = this.width - this.margin - block.side;
+            doc.image(block.qr.bytes, x, y, { width: block.side, height: block.side });
+            this.linesAt('Consultar GRE en SUNAT', x, y + block.side + 3, block.side, 8, { align: 'center', color: '#214c8b' });
+            doc.link(x, y, block.side, block.side + 16, block.qr.url);
+          }
+        }
         else if (block.kind === 'closing') {
           const qrX = this.header.guide ? 515 : 451;
           if (block.qr) doc.image(block.qr, qrX, y + 4, { width: 60, height: 60 });
@@ -382,9 +431,11 @@ export class LocalPdfLayout {
       doc.switchToPage(pages.start + index);
       if (this.reference) {
         this.linesAt(this.warning(), this.margin, pageHeight - 44, this.content, 6.5, { bold: true });
-        this.linesAt(`Código${this.header.guide ? ' Hash' : ''}: ${this.digest ?? 'Sin firma / pendiente'}`, this.margin, 810, 260, 7);
+        this.linesAt(this.header.nativeGuide ? 'Representación impresa de la GRE' :
+          `Código${this.header.guide ? ' Hash' : ''}: ${this.digest ?? 'Sin firma / pendiente'}`, this.margin, 810, 260, 7);
         this.linesAt(`Página ${index + 1} de ${pages.count}`, 278, 810, 100, 7, { align: 'center' });
-        this.linesAt(`R.U.C. ${this.header.ruc} · ${this.header.fullNumber}`, 390, 810, 185, 7, { align: 'right' });
+        const fullNumber = this.header.nativeGuide ? visualNumber(this.header.fullNumber) : this.header.fullNumber;
+        this.linesAt(`R.U.C. ${this.header.ruc} · ${fullNumber}`, 390, 810, 185, 7, { align: 'right' });
         this.linesAt(IMPLEMENTATION_CREDIT, this.margin, 824, this.content, 6);
       } else if (this.ticket) {
         let top = pageHeight - footer;

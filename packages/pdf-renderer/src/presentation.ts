@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import type { FrozenPrintPresentationV1, PrintBrandingSettings, PrintLogoSnapshot } from '@factuez/contracts';
 import { clean } from './types';
 
 // Límites de presentación local; el renderer sólo consume el PNG congelado.
 const MAX_PNG_BYTES = 128 * 1024;
+export const MAX_GAS_RUC = '20600979630';
+export const SAN_JOSE_RUC = '20175642341';
 const DEFAULT_SETTINGS: Readonly<PrintBrandingSettings> = {
   template: 'SAN_JOSE_V1', logoMode: 'DEFAULT', logoWidthMm: 40,
   logoAlignment: 'LEFT', showBranchAddress: true, footerNote: '',
@@ -16,6 +20,15 @@ export interface ResolvedPresentation {
   logoHeight?: number;
   branchName?: string;
   branchAddress?: string;
+}
+
+function defaultLogo(issuerRuc: string): Pick<ResolvedPresentation, 'logo' | 'logoWidth' | 'logoHeight'> {
+  if (issuerRuc !== MAX_GAS_RUC) return {};
+  return {
+    logo: readFileSync(join(__dirname, '../assets/max-gas-gre-logo.jpg')),
+    logoWidth: 1114,
+    logoHeight: 378,
+  };
 }
 
 function record(value: unknown, keys: readonly string[]): asserts value is Record<string, unknown> {
@@ -100,7 +113,7 @@ export function resolvePresentation(
   issuerRuc: string,
   branchId: string | undefined,
 ): ResolvedPresentation {
-  if (value === undefined) return { settings: DEFAULT_SETTINGS };
+  if (value === undefined) return { settings: DEFAULT_SETTINGS, ...defaultLogo(issuerRuc) };
   record(value, ['version', 'issuerRuc', 'branchId', 'profileRevision', 'settings', 'logo', 'branchName', 'branchAddress']);
   if (value.version !== 'factuez.print-presentation.v1' || value.issuerRuc !== issuerRuc ||
     !/^\d{11}$/.test(value.issuerRuc) || value.branchId !== (branchId ?? null) ||
@@ -118,10 +131,12 @@ export function resolvePresentation(
   optionalText(value.branchName, 500); optionalText(value.branchAddress, 4000);
   if (settings.logoMode === 'CUSTOM' ? !value.logo : value.logo !== null)
     throw new Error('Modo y logo de presentación inconsistentes');
-  const logo = settings.logoMode === 'CUSTOM' ? frozenPng(value.logo!) : undefined;
+  const logo = settings.logoMode === 'CUSTOM'
+    ? { logo: frozenPng(value.logo!), logoWidth: value.logo!.width, logoHeight: value.logo!.height }
+    : settings.logoMode === 'DEFAULT' ? defaultLogo(issuerRuc) : {};
   return {
     settings: { ...settings, footerNote: clean(settings.footerNote) },
-    logo, logoWidth: value.logo?.width, logoHeight: value.logo?.height,
+    ...logo,
     branchName: value.branchName && clean(value.branchName),
     branchAddress: value.branchAddress && clean(value.branchAddress),
   };

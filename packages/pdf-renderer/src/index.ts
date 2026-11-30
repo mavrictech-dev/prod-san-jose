@@ -208,10 +208,11 @@ async function renderSalePdf(
 
 export { IMPLEMENTATION_CREDIT, type PrintFormat, type PrintableNote } from './types';
 export { renderLocalGrePdf, renderLocalTransportGuidePdf, type PrintableGre } from './gre';
+export { renderVerifiedNativeGuidePdf } from './native-guide';
 export type { PrintableTransportGuide } from '@factuez/contracts';
 export { PdfPreviewCache, PdfCacheBusyError, PdfCacheClosedError, PdfCacheResultTooLargeError,
   type PdfPreviewCacheOptions } from './pdf-cache';
-export const PDF_RENDERER_VERSION = 'factuez.pdf-renderer.v4';
+export const PDF_RENDERER_VERSION = 'factuez.pdf-renderer.v5';
 
 
 export type { ProductionPdfEvidence, ProductionPdfStatus } from './production';

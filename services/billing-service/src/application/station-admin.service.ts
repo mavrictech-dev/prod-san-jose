@@ -299,7 +299,10 @@ export class StationAdminService {
     return this.write(request, PermissionCodes.SERIES_MANAGE, async (tx, actor, production) => {
       const context = await this.branch(tx, id(value), production); this.requireActive(context.company, 'Emisor'); this.requireActive(context.branch, 'Sede');
       const point = await tx.emissionPoint.create({ data: { code: data.code, name: data.name, address: data.address, trackNumber: data.trackNumber,
-        companyId: context.company.id, branchId: context.branch.id, counters: { create: [{ documentType: 'INVOICE', series: invoice }, { documentType: 'SALES_RECEIPT', series: receipt }] } }, include: { counters: true } });
+        companyId: context.company.id, branchId: context.branch.id, counters: { create: [
+          { documentType: 'INVOICE', series: invoice, environment: context.company.environment },
+          { documentType: 'SALES_RECEIPT', series: receipt, environment: context.company.environment },
+        ] } }, include: { counters: true } });
       await this.audit(tx, actor, 'emission-point.created', point.id, context.company, Object.keys(body));
       return { id: point.id, companyId: point.companyId, branchId: point.branchId, code: point.code, name: point.name, active: point.active,
         revision: point.masterRevision, series: point.counters.map(counter => ({ id: counter.id, documentType: counter.documentType, series: counter.series, revision: counter.masterRevision })) };
@@ -344,6 +347,8 @@ export class StationAdminService {
         }
       }
       if (Object.hasOwn(body, 'active')) data.active = body.active as boolean;
+      if (data.active === true && current.environment !== context.company.environment)
+        throw new ConflictException('Una serie histórica solo se puede consultar desde el ambiente actual del emisor.');
       if (data.active === true) { this.requireActive(context.company, 'Emisor'); this.requireActive(context.branch, 'Sede'); this.requireActive(context.point, 'Punto'); }
       const counter = await tx.seriesCounter.update({ where: { id: current.id }, data: { ...data, masterRevision: { increment: 1 } } });
       await this.audit(tx, actor, data.active === false ? 'series.deactivated' : data.active === true ? 'series.reactivated' : 'series.updated', current.id, context.company, Object.keys(data));

@@ -32,14 +32,14 @@ function fixture(environment = 'PRODUCTION') {
     companySettings: [{ id: 7, ruc: RUC, legalName: 'SYNTHETIC ISSUER', environment, active: true, configVersion: 1, taxAddress: 'TEST ADDRESS', ubigeo: '150101', tradeName: null }],
     branch: [{ id: BRANCH, companyId: 7, active: true, name: 'SYNTHETIC BRANCH', address: 'TEST ADDRESS', establishmentCode: '0000' }],
     emissionPoint: [{ id: POINT, companyId: 7, branchId: BRANCH, active: true, code: 'CAJA01', name: 'SYNTHETIC POINT' }],
-    seriesCounter: [{ id: SERIES, companyId: 7, emissionPointId: POINT, active: true, series: 'F001', documentType: 'INVOICE', nextNumber: 1n }],
+    seriesCounter: [{ id: SERIES, companyId: 7, emissionPointId: POINT, active: true, series: 'F001', documentType: 'INVOICE', environment, nextNumber: 1n }],
     document: [], outboxEvent: [], idempotencyRecord: [], configurationAudit: [], dailySummary: [], shift: [],
   };
   let inTransaction = false;
   function matches(row: any, where: any = {}): boolean {
     return Object.entries(where).every(([key, value]: any) => {
       if (key === 'OR') return value.some((part: any) => matches(row, part));
-      if (key === 'companyId_documentType_series') return matches(row, value);
+      if (key === 'companyId_documentType_series_environment') return matches(row, value);
       if (key === 'payload' && value?.path) return value.path.reduce((target: any, part: string) => target?.[part], row.payload) === value.equals;
       if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
       if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);
@@ -96,6 +96,16 @@ function unchanged(f: ReturnType<typeof fixture>) {
 }
 
 describe('Billing production admission: real fiscal validation, synthetic transport', () => {
+  it('selects the Production counter when the issuer also has the same series in Beta', async () => {
+    const f = fixture();
+    const betaId = '40000000-0000-4000-8000-000000000002';
+    f.state.seriesCounter.unshift({ ...f.state.seriesCounter[0], id: betaId, environment: 'BETA', nextNumber: 2n });
+    f.admit();
+    const document = await f.service.execute(input(), f.context());
+    expect(document).toMatchObject({ seriesCounterId: SERIES, fullNumber: 'F001-1', immutableSnapshot: { environment: 'PRODUCTION' } });
+    expect(f.state.seriesCounter[0].nextNumber).toBe(2n);
+    expect(f.state.seriesCounter[1].nextNumber).toBe(2n);
+  });
   it('POSTs exactly {snapshot} inside the transaction before numbering, then commits document/outbox/idempotency', async () => {
     const f = fixture(), transport = f.admit();
     const result = await f.service.execute(input(), f.context());

@@ -109,7 +109,7 @@ function billingFixture() {
     seriesCounter: {
       findUnique: vi.fn(async ({ where }: any) =>
         counters.find(
-          (c) => c.companyId === where.companyId_documentType_series.companyId,
+          (c) => c.companyId === where.companyId_documentType_series_environment.companyId,
         ),
       ),
       update: vi.fn(async ({ where }: any) => {

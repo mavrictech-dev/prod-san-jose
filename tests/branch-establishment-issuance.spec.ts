@@ -25,14 +25,14 @@ function fixture(environment = 'PRODUCTION') {
     companySettings: [{ id: 7, ruc: RUC, legalName: 'SYNTHETIC ISSUER', environment, active: true, configVersion: 1, taxAddress: 'TEST ADDRESS', ubigeo: '150101', tradeName: null }],
     branch: [{ id: BRANCH, companyId: 7, active: true, name: 'SYNTHETIC BRANCH', establishmentCode: '0042', address: 'TEST ADDRESS' }],
     emissionPoint: [{ id: POINT, companyId: 7, branchId: BRANCH, active: true, code: 'CAJA_A', name: 'SYNTHETIC POINT' }],
-    seriesCounter: [{ id: SERIES, companyId: 7, emissionPointId: POINT, active: true, series: 'F001', documentType: 'INVOICE', nextNumber: 1n }],
+    seriesCounter: [{ id: SERIES, companyId: 7, emissionPointId: POINT, active: true, series: 'F001', documentType: 'INVOICE', environment, nextNumber: 1n }],
     document: [], outboxEvent: [], idempotencyRecord: [], configurationAudit: [], dailySummary: [],
   };
   let inTransaction = false;
   function matches(row: any, where: any = {}): boolean {
     return Object.entries(where).every(([key, value]: any) => {
       if (key === 'OR') return value.some((part: any) => matches(row, part));
-      if (key === 'companyId_documentType_series') return matches(row, value);
+      if (key === 'companyId_documentType_series_environment') return matches(row, value);
       if (key === 'payload' && value?.path) return value.path.reduce((target: any, part: string) => target?.[part], row.payload) === value.equals;
       if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
       if (value && typeof value === 'object' && 'in' in value) return value.in.includes(row[key]);

@@ -70,16 +70,18 @@ export class DemoBootstrapService implements OnApplicationBootstrap {
     ]) {
       await this.prisma.seriesCounter.upsert({
         where: {
-          companyId_documentType_series: {
+          companyId_documentType_series_environment: {
             companyId: company.id,
             documentType: counter.documentType,
             series: counter.series,
+            environment: company.environment,
           },
         },
         create: {
           companyId: company.id,
           emissionPointId: point.id,
           ...counter,
+          environment: company.environment,
           nextNumber: 1n,
           active: true,
         },

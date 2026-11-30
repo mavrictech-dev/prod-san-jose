@@ -106,8 +106,8 @@ export class BetaSupplementCommandRepository {
     if (envelope.kind === 'NOTE') {
       const ownOriginal = await this.ownDocument(tx, command, actor, envelope.context.original);
       this.ownAcceptance(ownOriginal, envelope.context.acceptance);
-      const counter = await tx.seriesCounter.findUnique({ where: { companyId_documentType_series: {
-        companyId: p.companyId, documentType: TYPES[envelope.note.documentTypeCode], series: envelope.note.series,
+      const counter = await tx.seriesCounter.findUnique({ where: { companyId_documentType_series_environment: {
+        companyId: p.companyId, documentType: TYPES[envelope.note.documentTypeCode], series: envelope.note.series, environment: 'BETA',
       } }, select: { id: true, companyId: true, emissionPointId: true, documentType: true, series: true, active: true, nextNumber: true } });
       if (!counter?.active || counter.companyId !== p.companyId || counter.emissionPointId !== ownOriginal.emissionPointId ||
           counter.documentType !== TYPES[envelope.note.documentTypeCode] || counter.series !== envelope.note.series ||

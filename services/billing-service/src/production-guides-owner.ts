@@ -87,7 +87,7 @@ export class ProductionGuidesOwner {
    if(n.masterRevision!==v.expectedPointRevision)throw new ConflictException('Punto cambio');
    // The native unique key spans points and environments within the company.
    // Let PostgreSQL arbitrate concurrent creates; never reuse, move or reset a counter.
-   const id=randomUUID(),inserted=await tx.$queryRawUnsafe<{id:string}[]>('INSERT INTO "SeriesCounter" ("id","companyId","emissionPointId","documentType","series","environment","updatedAt") VALUES ($1::uuid,$2,$3::uuid,\'DESPATCH_ADVICE\',$4,\'PRODUCTION\',now()) ON CONFLICT ("companyId","documentType","series") DO NOTHING RETURNING "id"',id,n.companyId,n.id,v.series);
+   const id=randomUUID(),inserted=await tx.$queryRawUnsafe<{id:string}[]>('INSERT INTO "SeriesCounter" ("id","companyId","emissionPointId","documentType","series","environment","updatedAt") VALUES ($1::uuid,$2,$3::uuid,\'DESPATCH_ADVICE\',$4,\'PRODUCTION\',now()) ON CONFLICT DO NOTHING RETURNING "id"',id,n.companyId,n.id,v.series);
    if(!inserted.length)throw new ConflictException({code:'GRE_SERIES_ALREADY_EXISTS',message:'La serie ya existe para esta empresa, incluso en otra sede o ambiente. Revise sus series; no se cambio ningun correlativo.',fieldErrors:{series:'Esta serie ya esta registrada en la empresa. Seleccione otra serie disponible.'}});
    return {id,companyId:n.companyId,pointId:n.id,documentType:'DESPATCH_ADVICE',environment:'PRODUCTION',guideType:v.series[0]==='V'?'31':'09',series:v.series,nextNumber:'1'};
   });

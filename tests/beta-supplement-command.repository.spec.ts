@@ -86,7 +86,7 @@ function mockPrisma(doc = original(), sunatStatus = 'ACCEPTED') {
       { id: uuid(10), documentType: 'INVOICE', series: 'F001' }, { id: uuid(11), documentType: 'SALES_RECEIPT', series: 'B001' },
       { id: uuid(20), documentType: 'CREDIT_NOTE', series: 'FN01' }, { id: uuid(21), documentType: 'DEBIT_NOTE', series: 'FN01' },
       { id: uuid(22), documentType: 'CREDIT_NOTE', series: 'BN01' }, { id: uuid(23), documentType: 'DEBIT_NOTE', series: 'BN01' },
-    ].map(row => ({ ...row, companyId: 1, emissionPointId: pointId, active: true, nextNumber: 100n })),
+    ].map(row => ({ ...row, companyId: 1, emissionPointId: pointId, active: true, environment: 'BETA', nextNumber: 100n })),
     documents: [documentRow(doc, sunatStatus)], summaries: [], summaryItems: [], outbox: [],
   };
   const calls: Call[] = [], options: Row[] = [];

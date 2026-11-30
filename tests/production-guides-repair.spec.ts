@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { beforeAll,describe,it,expect,vi } from 'vitest';
-import { mkdirSync,writeFileSync } from 'node:fs';
+import { mkdirSync,readFileSync,writeFileSync } from 'node:fs';
 import { productionGuidesSolUsername } from '../services/sunat-service/src/production-guides-sol-user';
 import { ProductionGuidesRest } from '../services/sunat-service/src/production-guides-transport';
 import { ProductionGuidesVaultSecrets } from '../services/sunat-service/src/production-guides-crypto';
@@ -10,6 +10,7 @@ import { verifyGuideCdrEvidence } from '../services/sunat-service/src/applicatio
 import { renderProductionGuidesPdf } from '../services/sunat-service/src/production-guides-pdf';
 import { createGuideSidecarPki,guideSidecarCdrExpected,guideSidecarCdrXml,guideSidecarPackCdr } from './helpers/guide-sidecar-ephemeral-pki.fixture';
 import { snapshot09,uuid } from './production-guides.fixture';
+import { purchaseSnapshot } from './production-guides-purchase.fixture';
 import type { ProductionGuidesResult as Result } from '../packages/contracts/src/production-guides';
 const url='https://e-factura.sunat.gob.pe/v1/contribuyente/gre/comprobantes/descargaqr?hashqr=SYNTHETIC%2B123%3D';
 const ruc=snapshot09().issuer.ruc;
@@ -70,6 +71,37 @@ describe('authenticated CDR QR interoperability profile',()=>{
  it.each(['unsigned','wrong-ruc','wrong-document','tampered'] as const)('rejects %s before exposing a QR',async kind=>{const f=cdr();let xml=f.xml;if(kind==='unsigned')xml=f.unsigned;if(kind==='wrong-ruc')f.expected.issuerRuc='20000000028';if(kind==='wrong-document')f.expected.fullNumber='TQ71-2';if(kind==='tampered')xml=xml.replace('SYNTHETIC','ADULTERADO');await expect(verifyGuideCdrEvidence(f.expected,guideSidecarPackCdr(xml,f.expected),pki.cdrVerifier)).rejects.toThrow();});
 });
 describe('status validation and A4 renderer',()=>{
+ it('prints the Max Gas logo only for its RUC and links the QR only with verified accepted evidence',async()=>{
+  const snapshot = purchaseSnapshot();
+  const issuer = { ruc: '20600979630', legalName: 'MAX GAS SOCIEDAD ANÓNIMA CERRADA' };
+  snapshot.issuer = issuer;
+  snapshot.scope.issuerRuc = issuer.ruc;
+  snapshot.series = 'T099';
+  snapshot.body.sender = issuer;
+  snapshot.body.recipient = issuer;
+  const cargo = snapshot.body.hydrocarbon;
+  if (cargo?.schemaVersion !== 'factuez.gre-hydrocarbon.v2') throw new Error('Expected purchase fixture');
+  snapshot.body.items = snapshot.body.items?.slice(0,2);
+  cargo.items = cargo.items.slice(0,2);
+  const logo = readFileSync(new URL('../packages/pdf-renderer/assets/max-gas-gre-logo.jpg',import.meta.url));
+  const pending: Result = {
+   documentId: snapshot.documentId, snapshotSha256: 'a'.repeat(64), state: 'TICKET', revision: 3,
+   source: 'LOCAL_SYNTHETIC', officialCdrVerified: false, authorizedForTransfer: false, ticket: uuid(91),
+  };
+  const [preview,otherIssuer,accepted] = await Promise.all([
+   renderProductionGuidesPdf(snapshot,pending),
+   renderProductionGuidesPdf(purchaseSnapshot(),pending),
+   renderProductionGuidesPdf(snapshot,result()),
+  ]);
+  expect(preview.includes(logo)).toBe(true);
+  expect(otherIssuer.includes(logo)).toBe(false);
+  expect(preview.toString('latin1')).not.toContain('/URI');
+  expect(accepted.toString('latin1')).toContain('/URI ('+url+')');
+  mkdirSync('output/pdf',{recursive:true});
+  writeFileSync('output/pdf/gre-max-gas-muestra.pdf',preview);
+  mkdirSync('output/gre-repair',{recursive:true});
+  writeFileSync('output/gre-repair/synthetic-max-gas-with-qr.pdf',accepted);
+ });
  it.each([0,2345,true,false])('rejects non-string responseCode %s',responseCode=>{for(const state of ['ACCEPTED','REJECTED'])expect(()=>validateProductionGuidesResult({...result(),state,responseCode})).toThrow();});
  it('accepts optional v1 metadata and rejects unknown/inconsistent fields',()=>{
   expect(validateProductionGuidesResult(result())).toEqual(result());

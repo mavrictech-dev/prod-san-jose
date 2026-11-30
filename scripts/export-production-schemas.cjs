@@ -38,7 +38,8 @@ for(const [service,extra]of Object.entries(extras)){
  // hashes so the existing-install updater does not backfill them again later.
  const updates=['identity-service','billing-service','sunat-service'].includes(service)?require('./update-igv-catalogs-gre.cjs').migrations(root,service):[];
  const ledger=updates.length?'CREATE TABLE "FactuezSchemaUpdate" ("id" text PRIMARY KEY,"sha256" char(64) NOT NULL,"appliedAt" timestamptz NOT NULL DEFAULT now());\n'+updates.map(m=>`INSERT INTO "FactuezSchemaUpdate" ("id","sha256") VALUES ('${m.id}','${createHash('sha256').update(m.sql).digest('hex')}');`).join('\n'):'';
- const text=guard+schema+'\n'+extra+'\n'+ledger+'\nCOMMIT;\n',name=service+'.sql';
+ const salesSeries=service==='billing-service'?load('services/billing-service/prisma/updates/20261130_sales_series_environment_v1.sql'):'';
+ const text=guard+schema+'\n'+extra+'\n'+salesSeries+'\n'+ledger+'\nCOMMIT;\n',name=service+'.sql';
  entries.push({service,name,bytes:Buffer.byteLength(text),sha256:createHash('sha256').update(text).digest('hex'),text});
 }
 mkdirSync(output,{mode:0o700});

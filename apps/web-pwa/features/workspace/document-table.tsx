@@ -43,6 +43,7 @@ export function DocumentTable({ items }: { items: DocumentRow[] }) {
               >
                 {item.fullNumber}
               </Link>
+              {item.environment && <span className="ml-2 text-xs text-muted-foreground">{item.environment === 'PRODUCTION' ? 'Producción' : 'Beta'}</span>}
               <p className="mt-1 max-w-64 truncate text-xs text-muted-foreground">
                 {item.customerLegalName}
               </p>

@@ -84,6 +84,7 @@ export class IssuanceQueryService {
         /^00\d{9}$/.test(company.ruc) ? "SYNTHETIC" as const : "BUSINESS" as const,
       ]),
     );
+    const companyEnvironments = new Map(companies.map(company => [company.id, company.environment]));
     return {
       companies: companies.map((company) => ({
         ...company,
@@ -111,7 +112,8 @@ export class IssuanceQueryService {
         companyId: point.companyId,
         source: companySources.get(point.companyId),
         trackNumber: point.trackNumber,
-        series: point.counters.map((counter) => ({
+        series: point.counters.filter(counter => counter.environment === companyEnvironments.get(point.companyId) ||
+          counter.documentType === 'DESPATCH_ADVICE').map((counter) => ({
           id: counter.id,
           documentType: counter.documentType,
           series: counter.series,
@@ -200,6 +202,7 @@ export class IssuanceQueryService {
         include: {
           company: true,
           emissionPoint: { include: { branch: true } },
+          seriesCounter: { select: { environment: true } },
         },
       }),
     ]);
@@ -218,6 +221,7 @@ export class IssuanceQueryService {
             }
           ).issuer?.identityNumber ?? document.company.ruc,
         fullNumber: document.fullNumber,
+        environment: document.seriesCounter?.environment,
         documentType: document.type,
         customerLegalName: document.customerLegalName,
         payableAmount: document.payableAmount.toString(),

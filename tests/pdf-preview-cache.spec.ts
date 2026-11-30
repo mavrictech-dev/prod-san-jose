@@ -59,14 +59,14 @@ describe('PdfPreviewCache: contrato y límites', () => {
     const exported: Record<string, unknown> = {};
     runInNewContext(output, { exports: exported, require: (id: string) => {
       if (id === './pdf-cache') return cacheExports;
-      if (['qrcode', './layout', './reference-sales', './presentation', './types', './gre'].includes(id)) return {};
+      if (['qrcode', './layout', './reference-sales', './presentation', './types', './gre', './native-guide'].includes(id)) return {};
       throw new Error('Unexpected renderer dependency');
     } });
     expect(exported.PdfPreviewCache).toBe(PdfPreviewCache);
     expect(exported.PdfCacheBusyError).toBe(PdfCacheBusyError);
     expect(exported.PdfCacheClosedError).toBe(PdfCacheClosedError);
     expect(exported.PdfCacheResultTooLargeError).toBe(PdfCacheResultTooLargeError);
-    expect(exported.PDF_RENDERER_VERSION).toBe('factuez.pdf-renderer.v4');
+    expect(exported.PDF_RENDERER_VERSION).toBe('factuez.pdf-renderer.v5');
   });
 
   it('usa los valores predeterminados acordados y reloj monotónico', () => {
