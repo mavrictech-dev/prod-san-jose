@@ -83,7 +83,9 @@ export function GreTransportAdmin({kind}:{kind:Kind}){
  {kind==='vehicles'?<>
   <div className="min-w-0 space-y-2"><Label htmlFor="gre-admin-mode">Modalidad del vehículo</Label><select id="gre-admin-mode" className={choiceClass} value={editor?.fields.mode??'private'} onChange={e=>update('mode',e.target.value)}><option value="private">Transporte propio · registro</option><option value="public">Transportista 31 · TUC</option></select></div>
   {input('plate','Placa',8)}
-  {input('registration',editor?.fields.mode==='public'?'TUC':'Registro del vehículo',editor?.fields.mode==='public'?20:15,'Use letras mayúsculas y números para el dato fiscal. Ingrese el RH OSINERGMIN en la ficha del vehículo.')}
+  {editor?.fields.mode==='public'
+   ?input('registration','TUC',20,'Use letras mayúsculas y números para el TUC. Ingrese el RH OSINERGMIN en la ficha del vehículo.')
+   :input('registration','Registro fiscal',15,'Para Compra, este campo se usa como TUC. Copie el TUC documentado de 9 a 15 letras mayúsculas o dígitos, con al menos un carácter distinto de cero. Use Placa para la matrícula. Ingrese el RH OSINERGMIN en la ficha del vehículo.')}
   <details open ref={vehicleDetails} className="min-w-0 rounded-md border p-3 sm:col-span-2">
    <summary className="cursor-pointer text-sm font-semibold">Ficha del vehículo (opcional)</summary>
    <p className="my-3 text-xs text-muted-foreground">Ingrese los datos que figuran en la evidencia revisada para esta unidad. Copie el RH con sus guiones.</p>

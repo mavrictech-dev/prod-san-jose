@@ -3,13 +3,57 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
-const {main}=require('./gre-fuel-attestation-bootstrap.e2e.cjs');
 
 const prefix='/api/v1/production-guides/management';
 const output=path.resolve('output/gre-management-v1-20261128/drafts-integration');
 const migration='services/billing-service/prisma/updates/20261128_gre_management_v1.sql';
 
-main({enabled:true,output,work:async({http,billingDb,identityDb,result,tokenFor,id,ruc,publicPorts})=>{
+async function verifyPurchaseDraftTuc({api,billingDb,id,input,counts}) {
+  const get=(route,options)=>api(route,'GET',undefined,options);
+  const purchase={
+    ...input,profile:'GRE09_HYDROCARBON_PRIVATE02_V1',title:'Compra con registro histórico',
+    body:{...input.body,reasonCode:'02',supplier:{ruc:'20000000028',legalName:'PROVEEDOR SINTETICO'},
+      regulatedGoods:true,transport:{...input.body.transport,vehicle:{plate:'ABC123',registration:'ABC123'}},
+      items:[{code:'SYNTHETIC-FUEL',description:'DIESEL SINTETICO',quantity:'10',unitCode:'GLL'}],
+      hydrocarbon:{schemaVersion:'factuez.gre-hydrocarbon.v2',senderRegistration:'RH-SYNTHETIC',vehicleAuthorization:'RH-VEHICLE',
+        items:[{code:'SYNTHETIC-FUEL',family:'DIESEL',scopCode:'10000000001'}]},
+    },
+  };
+  const purchaseCreated=await api('/drafts','POST',{...purchase,operationId:randomUUID(),pointId:id(3)});
+  const purchasePath='/drafts/'+purchaseCreated.result.draftId;
+  await api(purchasePath+'/edit','POST',{...purchase,operationId:randomUUID(),expectedRevision:1,title:'Edición con registro histórico'});
+  assert.deepEqual((await get(purchasePath)).draft.body,purchase.body);
+  await api(purchasePath+'/archive','POST',{operationId:randomUUID(),expectedRevision:2,confirmed:true});
+  await api(purchasePath+'/restore','POST',{operationId:randomUUID(),expectedRevision:3,confirmed:true});
+  const blocked=await get(purchasePath+'/review');
+  assert.deepEqual(Object.keys(blocked.fieldErrors),['body.transport.vehicle.registration']);
+  assert.match(blocked.fieldErrors['body.transport.vehicle.registration'],/TUC.*9 a 15.*Administración GRE > Vehículos.*documentado/);
+  assert.equal(blocked.reviewSha256,null);
+  const blockedOp=randomUUID();
+  const rejected=await api(purchasePath+'/confirm','POST',{operationId:blockedOp,expectedRevision:4,reviewSha256:'a'.repeat(64),confirmed:true,datesAndScopReviewed:true},{expected:409});
+  assert.equal(rejected.code,'GRE_MANAGEMENT_REVIEW_CHANGED');
+  await get('/attempts/'+blockedOp,{expected:404});
+  await get('/commands/'+blockedOp,{expected:404});
+  const saved=await get(purchasePath);
+  assert.equal(saved.draft.state,'EDITABLE');
+  assert.equal(saved.draft.revision,4);
+  assert.equal(saved.attempt,null);
+  assert.deepEqual(saved.draft.body,purchase.body);
+  assert.deepEqual((await get(purchasePath+'/versions')).items.map(x=>x.action),['RESTORE','ARCHIVE','EDIT','CREATE']);
+  const purchaseCounts=(await billingDb.query('SELECT (SELECT count(*)::int FROM "Document") AS documents,(SELECT count(*)::int FROM "ProductionGuidesReservation") AS reservations,(SELECT count(*)::int FROM "OutboxEvent") AS outbox,(SELECT "nextNumber"::int FROM "SeriesCounter" WHERE id=$1) AS next',[input.seriesCounterId])).rows[0];
+  assert.deepEqual(purchaseCounts,counts);
+  let expectedRevision=4;
+  for(const registration of ['REG000001','ABCDEFGHIJKLMNO']) {
+    const correctedBody={...purchase.body,transport:{...purchase.body.transport,vehicle:{plate:'ABC123',registration}}};
+    await api(purchasePath+'/edit','POST',{...purchase,body:correctedBody,operationId:randomUUID(),expectedRevision:expectedRevision++});
+    const corrected=await get(purchasePath+'/review');
+    assert.deepEqual(corrected.fieldErrors,{});
+    assert.match(corrected.reviewSha256,/^[a-f0-9]{64}$/);
+  }
+}
+
+module.exports={verifyPurchaseDraftTuc};
+if(require.main===module) require('./gre-fuel-attestation-bootstrap.e2e.cjs').main({enabled:true,output,work:async({http,billingDb,identityDb,result,tokenFor,id,ruc,publicPorts})=>{
   const check=name=>result.checks.push(name);
   const get=(route,options)=>api(route,'GET',undefined,options);
   async function api(route,method='POST',body,{companyId=1,token,expected=method==='GET'?200:201}={}) {
@@ -116,6 +160,10 @@ main({enabled:true,output,work:async({http,billingDb,identityDb,result,tokenFor,
   assert.deepEqual(counts,{documents:0,reservations:0,outbox:0,next:1});
   check('durable-freeze-retry-read-only-recovery-and-fencing-deny-legacy-namespace-reuse');
   check('partial-drafts-and-no-grant-confirmation-never-consume-number-document-reservation-or-outbox');
+
+  result.stage='purchase-draft-tuc-preflight';
+  await verifyPurchaseDraftTuc({api,billingDb,id,input,counts});
+  check('purchase-tuc-blocks-confirm-before-freeze-and-preserves-legacy-draft-edit-history');
 
   result.stage='draft-fence-before-freeze';
   const stable=(await get(path)).draft,late=await get(path+'/review'),originalOp=randomUUID();

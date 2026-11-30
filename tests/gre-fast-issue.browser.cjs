@@ -40,7 +40,7 @@ main({enabled:true,output,work:async({billingDb,sunatDb,http,id,ruc,result,seedC
     origin:{ubigeo:'150101',address:'PLANTA DE CARGA',establishmentCode:'0001'},
     destination:{ubigeo:'150102',address:'ESTACION LIMA',establishmentCode:'0003'},
   }];
-  const vehicles=[{plate:'ABC123',registration:'REGA'},{plate:'DEF456',registration:'REGB'}];
+  const vehicles=[{plate:'ABC123',registration:'REG000001'},{plate:'DEF456',registration:'REG000002'}];
   const drivers=[
     {identityType:'1',identityNumber:'00000001',firstName:'ANA',lastName:'PRUEBA',license:'A000000001'},
     {identityType:'1',identityNumber:'00000002',firstName:'LUIS',lastName:'PRUEBA',license:'A000000002'},
@@ -253,7 +253,7 @@ async function browse({output,id,ruc,http,result,setup,seriesIds}) {
               await expect(page.getByLabel('Conductor del catálogo')).toHaveValue('');
               await expect(page.getByLabel('Serie GRE de producción')).toHaveValue('');
               await expect(page.getByLabel('Serie GRE de producción').locator('option')).toHaveText(['Seleccione','T991','T994']);
-              await page.getByLabel('Vehículo compatible').selectOption({label:'DEF456 · REGB'});
+              await page.getByLabel('Vehículo compatible').selectOption({label:'DEF456 · REG000002'});
               await page.getByLabel('Proveedor compatible').selectOption({label:'PROVEEDOR ALTERNO · 20000000036'});
               await page.getByLabel('Conductor del catálogo').selectOption({label:'LUIS PRUEBA · A000000002'});
               await page.getByLabel('Serie GRE de producción').selectOption(seriesIds.alternate);

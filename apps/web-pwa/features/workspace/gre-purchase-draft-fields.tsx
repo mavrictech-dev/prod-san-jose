@@ -1,7 +1,7 @@
 'use client';
 
 import {useState} from 'react';
-import type {GreDraftBody,GreDraftValues} from '@factuez/contracts';
+import {GRE_PURCHASE_VEHICLE_TUC_ERROR,isGrePurchaseVehicleTuc,type GreDraftBody,type GreDraftValues} from '@factuez/contracts';
 import {Button} from '@factuez/ui/components/button';
 import {Choose,Field,isoLocal,PartyFields,toLocal} from './gre-draft-fields';
 import {
@@ -25,10 +25,11 @@ export function GrePurchaseDraftFields({values,onChange,capability,actorId,issue
   values:GreDraftValues;onChange:(next:GreDraftValues)=>void;capability?:Capability;actorId?:string;issuer?:{ruc:string;legalName:string};
 }) {
   const {body}=values,catalogue=capability?.fiscal?.catalogue??undefined;
+  const savedVehicle=body.transport?.vehicle;
   const {route,routes,goods,drivers,candidates}=purchaseOptions(body,catalogue,capability?.branchId);
   const series=guideSeriesFor(capability,actorId,purchaseProfile);
   const vehicles=distinct(candidates.map(c=>c.vehicle),vehicleKey),suppliers=distinct(candidates.map(c=>c.supplier),supplierKey);
-  const vehicle=vehicles.find(v=>vehicleKey(v)===vehicleKey(body.transport?.vehicle));
+  const vehicle=vehicles.find(v=>vehicleKey(v)===vehicleKey(savedVehicle));
   const supplier=suppliers.find(v=>supplierKey(v)===supplierKey(body.supplier));
   const seriesRow=series.find(s=>s.id===values.seriesCounterId);
   const driver=drivers.find(d=>driverKey(d)===driverKey(body.transport?.driver));
@@ -115,7 +116,13 @@ export function GrePurchaseDraftFields({values,onChange,capability,actorId,issue
         <dl className="grid gap-x-4 gap-y-2 break-words text-sm sm:grid-cols-2">
           <div><dt className="text-muted-foreground">Proveedor</dt><dd>{body.supplier?.legalName??'Pendiente'}</dd></div>
           <div><dt className="text-muted-foreground">Serie</dt><dd>{seriesRow?.series??(values.seriesCounterId?(capability?.series.find(s=>s.id===values.seriesCounterId)?.series??'Guardada')+' · pendiente de validar':'Pendiente')}</dd></div>
-          <div><dt className="text-muted-foreground">Vehículo</dt><dd>{body.transport?.vehicle?.plate??'Pendiente'}</dd></div>
+          <div>
+            <dt className="text-muted-foreground">Vehículo</dt>
+            <dd>{savedVehicle?.plate??'Pendiente'}
+              {savedVehicle&&!isGrePurchaseVehicleTuc(savedVehicle.registration)&&
+                <p role="status" className="mt-1 text-sm text-destructive">{GRE_PURCHASE_VEHICLE_TUC_ERROR} Puede guardar el borrador y volver a seleccionar el vehículo cuando se publique el catálogo corregido.</p>}
+            </dd>
+          </div>
           <div><dt className="text-muted-foreground">Conductor</dt><dd>{body.transport?.driver?.firstName?body.transport.driver.firstName+' '+(body.transport.driver.lastName??''):'Pendiente'}</dd></div>
         </dl>
         {issuerChanged&&<div className="flex flex-wrap items-center gap-2 text-sm">

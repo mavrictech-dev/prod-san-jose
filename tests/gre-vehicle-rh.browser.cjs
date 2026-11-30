@@ -142,10 +142,11 @@ async function verify(browser, name, viewport) {
    await expect(dialog.getByText(rhError,{exact:true})).toHaveCount(1);
    assert.equal(writes.length,0);
   }
-  await expectRhErrorOnly('Registro del vehículo');
+  await expectRhErrorOnly('Registro fiscal');
   await field('mode').selectOption('public');
   await expectRhErrorOnly('TUC');
   await field('mode').selectOption('private');
+  await expect(field('registration')).toHaveAccessibleDescription(/Para Compra, este campo se usa como TUC.*9 a 15/);
   checks.push('short RH error belongs only to RH, with valid fiscal registration or TUC');
   const details={osinergminRegistration:rhA,unitType:'CISTERNA',make:'MARCA SINTÉTICA',model:'MODELO SINTÉTICO',year:'2022',
    tractorPlate:'RHT101',capacity:'1234,500',capacityUnit:'L',ownerRuc:'20000000028',ownerLegalName:'TITULAR SINTÉTICO',notes:'Evidencia sintética'};
@@ -156,6 +157,7 @@ async function verify(browser, name, viewport) {
   await expect(dialog).toHaveCount(0);
   const a=()=>doc.draft.vehicles.find(vehicle=>vehicle.plate==='RHA101');
   assert.deepEqual(a().details,details);
+  assert.equal(a().registration,'REG001');
   await page.reload();
   await chooseContext();
   await nav('Vehículos');
@@ -166,6 +168,7 @@ async function verify(browser, name, viewport) {
   await dialog.getByRole('button',{name:'Guardar vehículo'}).click();
   await expect(dialog).toHaveCount(0);
   assert.deepEqual(a().details,{...details,model:'MODELO REVISADO'});
+  assert.equal(a().registration,'REG001');
   assert.equal(doc.catalogueRevision,7);
   checks.push('fiscal field help and validation, RH and details persist unchanged on edit');
 

@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {
-  GRE_MANAGEMENT_VERSION, allowsResource,
+  GRE_MANAGEMENT_VERSION, GRE_PURCHASE_VEHICLE_TUC_ERROR, allowsResource, isGrePurchaseVehicleTuc,
   type GreDraft, type GreDraftState, type GreDraftReview, type GreDraftValues, type GreDraftDetail, type GreFenceResult,
   type GreDraftAttempt, type GreManagementAction, type GreManagementPage, type GreManagementReceipt,
   type GreReservationReceipt,
@@ -325,6 +325,7 @@ export class GreManagementDrafts {
     if(carrier&&!body.reference09?.documentId) warn('body.reference09','Cargue de nuevo la GRE 09 autorizada.');
     if(publicProfile&&(!body.carrier?.ruc||!body.carrier.legalName||!body.mtcRegistration)) warn('body.carrier','Complete el transportista y su registro.');
     if(draft.profile&&!publicProfile&&(!body.transport?.vehicle?.plate||!body.transport.driver?.identityNumber)) warn('body.transport','Complete el vehículo y el conductor.');
+    if(purchase&&!isGrePurchaseVehicleTuc(body.transport?.vehicle?.registration)) warn('body.transport.vehicle.registration',GRE_PURCHASE_VEHICLE_TUC_ERROR);
     if(fuel&&!body.hydrocarbon) warn('body.hydrocarbon','Revise los registros y la información de combustible y SCOP.');
     if(Object.keys(fieldErrors).length===0&&draft.profile&&series&&context.establishmentCode) {
       try {

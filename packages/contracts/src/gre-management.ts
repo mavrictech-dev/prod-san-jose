@@ -7,6 +7,12 @@ export const GRE_DRAFT_STATES = ['EDITABLE','ARCHIVED','CONFIRMING','RESERVED'] 
 export type GreDraftState = typeof GRE_DRAFT_STATES[number];
 export type GreDraftSource = 'NEW'|'CORRECTION'|'REPLACEMENT';
 
+export function isGrePurchaseVehicleTuc(value:string|undefined):boolean {
+  return typeof value==='string'&&/^(?!0+$)[0-9A-Z]{9,15}$/.test(value);
+}
+
+export const GRE_PURCHASE_VEHICLE_TUC_ERROR = 'El TUC del vehículo para Compra debe tener de 9 a 15 letras mayúsculas o dígitos y al menos un carácter distinto de cero. Corrija el Registro fiscal en Administración GRE > Vehículos con el TUC documentado del vehículo.';
+
 type Party = {ruc?:string;legalName?:string};
 type Location = {ubigeo?:string;address?:string;establishmentCode?:string};
 type Item = {code?:string;description?:string;quantity?:string;unitCode?:string};
