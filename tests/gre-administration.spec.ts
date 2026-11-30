@@ -12,6 +12,25 @@ describe('administrative draft strict contract',()=>{
   ['unknown-field',(v:any)=>v.companyId=2],['wrong-version',(v:any)=>v.version='unversioned'],['missing-array',(v:any)=>delete v.routes],['boolean-string',(v:any)=>v.vehicles[0].active='false'],['numeric-plate',(v:any)=>v.vehicles[0].plate=123456],['invalid-uuid',(v:any)=>v.vehicles[0].id='not-a-uuid'],['duplicate-id',(v:any)=>v.vehicles.push({...vehicle,plate:'XYZ999'})],['duplicate-plate',(v:any)=>v.vehicles.push({...vehicle,id:id(2)})],['control-character',(v:any)=>v.vehicles[0].registration='SECRET\nINJECTED'],['oversized-field',(v:any)=>v.vehicles[0].registration='x'.repeat(2049)],['more-than-100',(v:any)=>v.goodsCodes=Array.from({length:101},(_,i)=>'CODE-'+i)],['numeric-goods',(v:any)=>v.goodsCodes=[123]],['duplicate-goods',(v:any)=>v.goodsCodes=['SKU','SKU']],['numeric-place',(v:any)=>v.routes=[{id:id(3),active:true,name:'RUTA',origin:{ubigeo:150101,address:'PARTIDA'},destination:{ubigeo:'150102',address:'LLEGADA'}}]],
  ]as const)it('rejects '+name,()=>{const v:any={...emptyGreAdministration(),vehicles:[{...vehicle}]};change(v);expect(()=>validateGreAdministration(v)).toThrow();});
  it('rejects equivalent routes even under another ID/name and inactive status',()=>{const route={id:id(3),active:true,name:'RUTA A',origin:{ubigeo:'150101',address:'PARTIDA'},destination:{ubigeo:'150102',address:'LLEGADA'}};expect(()=>validateGreAdministration({...emptyGreAdministration(),routes:[route,{...route,id:id(4),name:'RUTA B',active:false}]})).toThrow();});
+ it('preserves optional vehicle details and the exact RH independently of fiscal registration or TUC',()=>{
+  const details={osinergminRegistration:'990001-777-010101',unitType:'CISTERNA SINTÉTICA',make:'MARCA',model:'MODELO',year:'2022',tractorPlate:'RHT101',capacity:'1234,500',capacityUnit:'L',ownerRuc:'20000000028',ownerLegalName:'TITULAR SINTÉTICO',notes:'Una característica adicional'};
+  const draft={...emptyGreAdministration(),vehicles:[{...vehicle,details},{id:id(2),active:true,plate:'TTT222',tuc:'TUC000001',details:{year:'2010'}}]};
+  expect(validateGreAdministration(draft)).toEqual(draft);
+  expect(validateGreAdministration({...draft,vehicles:[vehicle]}).vehicles[0]).not.toHaveProperty('details');
+  expect(()=>validateGreAdministration({...draft,vehicles:[{...vehicle,registration:details.osinergminRegistration,details}]})).toThrow(/Registro o TUC/);
+ });
+ it.each([
+  [{},'details'],[null,'details'],[{osinergminRegistration:'AB'},'details.osinergminRegistration'],
+  [{osinergminRegistration:'X'.repeat(51)},'details.osinergminRegistration'],
+  [{osinergminRegistration:' RH-001'},'details.osinergminRegistration'],
+  [{senderRegistration:'RH-001'},'details.senderRegistration'],
+  [{tractorPlate:'A-B123'},'details.tractorPlate'],[{year:2022},'details.year'],
+  [{capacity:'0,000'},'details.capacity'],[{capacity:'1234567890.000'},'details.capacity'],
+  [{ownerRuc:'123'},'details.ownerRuc'],[{notes:'X'.repeat(501)},'details.notes'],
+ ])('rejects invalid optional details %j', (details,field)=>{
+  const draft={...emptyGreAdministration(),vehicles:[{...vehicle,details}]};
+  expect(()=>validateGreAdministration(draft)).toThrow(expect.objectContaining({field:'vehicles.0.'+field}));
+ });
 });
 describe('concurrent editor reconciliation',()=>{
  const base={...emptyGreAdministration(),vehicles:[vehicle]};
